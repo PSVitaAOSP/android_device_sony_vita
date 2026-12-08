@@ -1,0 +1,46 @@
+From: PS Vita Chromium Port
+Subject: [PATCH] media_gallery_util: guard unreachable VideoThumbnailDecoder
+
+When media_use_libvpx = false and enable_dav1d_decoder = false (H.264
+MediaCodec only), the software decoder path and OnSoftwareVideoFrameDecoded
+are unreachable/unused and trigger -Werror. Guard both with
+ENABLE_LIBVPX || ENABLE_AV1_DECODER.
+
+diff --git a/chrome/services/media_gallery_util/video_thumbnail_parser.cc b/chrome/services/media_gallery_util/video_thumbnail_parser.cc
+index 642875c6a8..3c7239e630 100644
+--- a/chrome/services/media_gallery_util/video_thumbnail_parser.cc
++++ b/chrome/services/media_gallery_util/video_thumbnail_parser.cc
+@@ -36,6 +36,7 @@ namespace {
+ 
+ // Return the video frame back to browser process. A valid |config| is
+ // needed for deserialization.
++#if BUILDFLAG(ENABLE_LIBVPX) || BUILDFLAG(ENABLE_AV1_DECODER)
+ void OnSoftwareVideoFrameDecoded(
+     std::unique_ptr<media::MediaLog>,
+     std::unique_ptr<media::VideoThumbnailDecoder>,
+@@ -54,6 +55,7 @@ void OnSoftwareVideoFrameDecoded(
+           chrome::mojom::VideoFrameData::NewDecodedFrame(std::move(frame)),
+           config));
+ }
++#endif
+ 
+ void OnEncodedVideoFrameExtracted(
+     std::unique_ptr<media::VideoFrameExtractor> video_frame_extractor,
+@@ -118,6 +120,7 @@ void OnEncodedVideoFrameExtracted(
+     return;
+   }
+ 
++#if BUILDFLAG(ENABLE_LIBVPX) || BUILDFLAG(ENABLE_AV1_DECODER)
+ #if BUILDFLAG(ENABLE_LIBVPX) || BUILDFLAG(ENABLE_AV1_DECODER)
+   auto thumbnail_decoder = std::make_unique<media::VideoThumbnailDecoder>(
+       std::move(software_decoder), config, std::move(data));
+@@ -125,6 +128,9 @@ void OnEncodedVideoFrameExtracted(
+   auto* const thumbnail_decoder_ptr = thumbnail_decoder.get();
+   thumbnail_decoder_ptr->Start(base::BindOnce(
+       &OnSoftwareVideoFrameDecoded, std::move(log),
++#else
++  NOTREACHED();
++#endif
+       std::move(thumbnail_decoder), std::move(video_frame_callback), config));
+ #else
+   NOTREACHED();

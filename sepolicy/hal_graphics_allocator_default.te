@@ -1,0 +1,3 @@
+# gralloc.default allocates HW_FB buffers by mapping the fbdev.
+allow hal_graphics_allocator_default graphics_device:dir search;
+allow hal_graphics_allocator_default graphics_device:chr_file rw_file_perms;

@@ -1,0 +1,2 @@
+# Composition happens through hwcomposer.vita, which posts to the fbdev.
+allow surfaceflinger graphics_device:chr_file rw_file_perms;

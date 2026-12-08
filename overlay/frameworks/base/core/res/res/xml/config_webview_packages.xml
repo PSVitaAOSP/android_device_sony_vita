@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The WebView is our Chromium's (README item 42): Monochrome, the browser and the WebView in
+     one APK, the only provider. -->
+<webviewproviders>
+    <webviewprovider description="Chromium" packageName="org.chromium.chrome"
+                     availableByDefault="true" />
+</webviewproviders>

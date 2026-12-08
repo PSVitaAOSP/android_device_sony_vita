@@ -1,0 +1,2 @@
+import("//out/common.gni")
+chrome_pgo_phase = 1

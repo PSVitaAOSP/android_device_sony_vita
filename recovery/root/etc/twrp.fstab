@@ -1,0 +1,15 @@
+# TWRP's partitions: emmc.img's GPT on the card (ux0:data/android, vitaemmc on either card).
+# boot, recovery, system and vendor are sparse images mapped in place on the card: they read
+# fine, but their gaps cannot be written, so they are not flashed from here. system and vendor
+# are f2fs images that only ever mount read-only (a read-write f2fs writes its checkpoint into
+# the gaps): mounted and backed up, never wiped. /system is writable all the same, for
+# installers such as GApps: TWRP mounts the image read-only at /system_image and over /system
+# an overlayfs of its /system whose upper layer is /data/overlayfs/system, kept by a factory
+# reset; Android mounts the same once it is not empty (init.vita.overlayfs.sh).
+/system    f2fs  /dev/block/platform/disks/by-name/system    flags=display="System";canbewiped=0;wipeingui=0;overlay=/data/overlayfs/system;overlaylower=/system
+/vendor    f2fs  /dev/block/platform/disks/by-name/vendor    flags=display="Vendor";canbewiped=0;wipeingui=0;fsflags=ro
+/data      f2fs  /dev/block/platform/disks/by-name/userdata  flags=display="Data"
+/cache     ext4  /dev/block/platform/disks/by-name/cache     flags=display="Cache"
+/boot      emmc  /dev/block/platform/disks/by-name/boot      flags=display="Boot"
+/recovery  emmc  /dev/block/platform/disks/by-name/recovery  flags=display="Recovery"
+/misc      emmc  /dev/block/platform/disks/by-name/misc

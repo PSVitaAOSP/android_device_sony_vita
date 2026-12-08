@@ -1,0 +1,38 @@
+From: PS Vita Chromium Port
+Subject: [PATCH] devtools: dump browser process PGO profile on Android (phase 1)
+
+NativeProfiling.dumpProfilingDataOfAllProcesses only asked child processes
+to dump their LLVM profraw files. Also dump the browser process profile to
+pgo_profiles/browser-%p.profraw during phase 1 PGO collection.
+
+--- a/content/browser/devtools/protocol/native_profiling_handler.cc
++++ b/content/browser/devtools/protocol/native_profiling_handler.cc
+@@ -5,6 +5,14 @@
+ #include "content/browser/devtools/protocol/native_profiling_handler.h"
+ 
++#include "base/clang_profiling_buildflags.h"
++#if BUILDFLAG(CLANG_PROFILING) && BUILDFLAG(IS_ANDROID)
++#include "base/base_paths.h"
++#include "base/path_service.h"
++#include "base/test/clang_profiling.h"
++#include "base/threading/thread_restrictions.h"
++extern "C" void __llvm_profile_set_filename(const char*);
++#endif
++
+ namespace content {
+ namespace protocol {
+@@ -26,6 +34,17 @@
+ void NativeProfilingHandler::DumpProfilingDataOfAllProcesses(
+     std::unique_ptr<DumpProfilingDataOfAllProcessesCallback> callback) {
++#if BUILDFLAG(CLANG_PROFILING) && BUILDFLAG(IS_ANDROID)
++  {
++    base::ScopedAllowBlockingForTesting allow_blocking;
++    base::FilePath dir;
++    base::PathService::Get(base::DIR_TEMP, &dir);
++    const std::string path =
++        dir.Append("pgo_profiles/browser-%p.profraw").value();
++    __llvm_profile_set_filename(path.c_str());
++    base::WriteClangProfilingProfile();
++  }
++#endif
+   content::AskAllChildrenToDumpProfilingData(
