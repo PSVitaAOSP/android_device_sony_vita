@@ -210,21 +210,22 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.madvise-random=true \
     persist.sys.ui.hw=true
 
-# Compile all Java code ahead of time: every app and jar with "speed", the
-# whole boot classpath into the boot image, and every runtime dexopt reason
-# (installs, updates, background and shared-library dexopt) with "speed".
+# Compile all Java code ahead of time: every app and jar with "space" (AOT native code
+# optimized for smaller .odex size to cut SD2Vita read I/O and page-cache pressure),
+# the whole boot classpath into the boot image, and every runtime dexopt reason
+# (installs, updates, background and shared-library dexopt) with "space".
 # No profiles are needed for that, so the runtime keeps none.
-PRODUCT_DEX_PREOPT_DEFAULT_FLAGS := --compiler-filter=speed
-PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed
+PRODUCT_DEX_PREOPT_DEFAULT_FLAGS := --compiler-filter=space
+PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := space
 PRODUCT_DEX_PREOPT_BOOT_IMAGE_COMPILE_ALL := true
 PRODUCT_PROPERTY_OVERRIDES += \
-    pm.dexopt.first-boot=speed \
-    pm.dexopt.boot=speed \
-    pm.dexopt.install=speed \
-    pm.dexopt.bg-dexopt=speed \
-    pm.dexopt.ab-ota=speed \
-    pm.dexopt.inactive=speed \
-    pm.dexopt.shared=speed \
+    pm.dexopt.first-boot=space \
+    pm.dexopt.boot=space \
+    pm.dexopt.install=space \
+    pm.dexopt.bg-dexopt=space \
+    pm.dexopt.ab-ota=space \
+    pm.dexopt.inactive=space \
+    pm.dexopt.shared=space \
     dalvik.vm.usejitprofiles=false
 
 # dex2oat's watchdog stops a compile after 570 s; on the A9 "speed" takes Phonesky 627 s and
