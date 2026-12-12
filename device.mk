@@ -207,7 +207,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.lmk.medium=700 \
     dalvik.vm.heapgrowthlimit=128m \
     dalvik.vm.heapsize=256m \
-    dalvik.vm.madvise-random=true
+    dalvik.vm.madvise-random=true \
+    persist.sys.ui.hw=true
 
 # Compile all Java code ahead of time: every app and jar with "speed", the
 # whole boot classpath into the boot image, and every runtime dexopt reason
