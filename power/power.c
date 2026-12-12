@@ -31,8 +31,8 @@
 
 /* the launcher's drawer (DevKit prof45c): 4.5% of frames janky, as at 497 and 222 MHz;
  * Sony's default 333 and 111 MHz, 13 to 17% */
-#define CPU_FLOOR_KHZ "441856"
-#define GPU_FLOOR_HZ "166500000"
+#define CPU_FLOOR_KHZ "497088"
+#define GPU_FLOOR_HZ "222000000"
 #define BOOST_MS 1000
 #define LAUNCH_MAX_MS 5000
 
