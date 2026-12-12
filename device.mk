@@ -238,6 +238,10 @@ PRODUCT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.radio.noril=yes
 
+# SELinux runs permissive; disable logd's audit listener to match audit=0 on the kernel cmdline
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.logd.auditd=false
+
 # Drops the inherited packages the Vita cannot run (removed-packages/)
 PRODUCT_PACKAGES += \
     VitaRemovedPackages \
