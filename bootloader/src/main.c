@@ -1428,6 +1428,9 @@ static void card_power_off(void)
 		syscon_msif_set_power(0);
 }
 
+static void syscon_set_power_mode(uint8_t mode, uint32_t wake_mask);
+static void __attribute__((noreturn)) sony_power_mode(uint8_t mode);
+
 /*
  * A cold reset into the Vita OS. The card goes off first: the reset leaves its power on,
  * and a card this loader authenticated and runs on the 4-bit bus at 60 MHz was not one the
@@ -1437,7 +1440,8 @@ static void restart_vita_os(void)
 {
 	card_power_off();
 	wait_us(100000);
-	syscon_reset_device(SYSCON_RESET_TYPE_COLD_RESET, 0);
+	syscon_set_power_mode(SYSCON_RESET_TYPE_COLD_RESET, 0);
+	sony_power_mode(SYSCON_RESET_TYPE_COLD_RESET);
 }
 
 /*
