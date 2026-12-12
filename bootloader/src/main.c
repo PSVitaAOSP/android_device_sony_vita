@@ -1198,6 +1198,19 @@ static const char *board_serial(void)
 	return serial;
 }
 
+static void append_default_serial(char *buf, size_t cap)
+{
+	static const char key[] = "androidboot.serialno=";
+	size_t len = strlen(buf), klen = sizeof(key) - 1;
+
+	for (size_t i = 0; i + klen <= len; i++) {
+		if ((i == 0 || buf[i - 1] == ' ') && !strncmp(buf + i, key, klen))
+			return;
+	}
+	snprintf(buf + len, cap - len, "%s%s%s",
+		 len && buf[len - 1] != ' ' ? " " : "", key, board_serial());
+}
+
 /*
  * The partition files (emmc.parts) are mapped one after another, so a file
  * that is not its partition's size moves every partition after it: the
@@ -1405,6 +1418,7 @@ static uintptr_t load_android(const struct sysroot_buffer *sysroot, const struct
 		cmdline[len + BOOT_EXTRA_ARGS_SIZE - 1] = '\0';
 	}
 	append_cmdline_txt();
+	append_default_serial(cmdline, sizeof(cmdline));
 	LOG("cmdline: see UART\n");
 	uart_print(0, cmdline);
 	uart_print(0, "\n");
@@ -1630,12 +1644,13 @@ static int uboot_info_build(const struct sysroot_buffer *sysroot, uint32_t ram_b
 	void *fdt = uboot_info;
 	fdt32_t reg[2] = { cpu_to_fdt32(ram_base), cpu_to_fdt32(ram_size) };
 	const char *compat = model_compatible(sysroot);
-	char text[sizeof(handoff->cmdline) + 1];
+	char text[sizeof(handoff->cmdline) + 64];
 	size_t text_len = strnlen(handoff->cmdline, sizeof(handoff->cmdline));
 	int err, chosen;
 
 	memcpy(text, handoff->cmdline, text_len);
 	text[text_len] = '\0';
+	append_default_serial(text, sizeof(text));
 
 	err = fdt_create(fdt, sizeof(uboot_info));
 	err = err ? err : fdt_finish_reservemap(fdt);
