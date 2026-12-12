@@ -200,10 +200,16 @@ PRODUCT_COPY_FILES += \
 # the JIT: four in-order Cortex-A9s have no headroom for that. SystemUI,
 # built "quicken", took more than its 20 s service timeout to start (DevKit
 # round 47).
+# lmkd computes mem_pressure = mem_usage * 100 / memsw_usage; with 256 MiB zram
+# on 512 MiB RAM, mem_pressure stays >= 64% even with swap full, so Android's
+# default downgrade_pressure=60 / upgrade_pressure=40 never triggered kills.
+# Start reaping cached processes (adj >= 700) around ~65 MiB in swap (85%) and
+# upgrade to critical around ~140 MiB in swap (72%) to avoid swap thrashing.
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.config.low_ram=true \
     ro.lmk.critical_upgrade=true \
-    ro.lmk.upgrade_pressure=40 \
+    ro.lmk.downgrade_pressure=85 \
+    ro.lmk.upgrade_pressure=72 \
     ro.lmk.medium=700 \
     dalvik.vm.heapgrowthlimit=128m \
     dalvik.vm.heapsize=256m \
