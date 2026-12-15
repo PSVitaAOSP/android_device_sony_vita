@@ -48,6 +48,10 @@ on post-fs-data
     exec - root root -- /vendor/bin/init.vita.overlayfs.sh
 
 on early-boot
+    # hwcomposer.vita's release fences for DEVICE composition: the kernel's
+    # sw_sync timeline (debugfs, 0644 root by default)
+    chown system graphics /sys/kernel/debug/sync/sw_sync
+    chmod 0660 /sys/kernel/debug/sync/sw_sync
     # lights.vita (system) opens it when the light HAL starts, in boot's class_start hal
     chown system system /sys/class/backlight/vita-panel/brightness
     # power.vita (system) raises the CPUs' and the GPU's lowest clocks while the UI is in use
