@@ -21,7 +21,7 @@ arm_tune = "cortex-a9"
 symbol_level = 0
 blink_symbol_level = 0
 v8_symbol_level = 0
-enable_resource_allowlist_generation = false
+enable_resource_allowlist_generation = true
 android_static_analysis = "off"
 generate_linker_map = true
 enable_remoting = false
@@ -41,3 +41,9 @@ enable_reporting = false
 media_use_libvpx = false
 enable_dav1d_decoder = false
 enable_libaom = false
+
+# Strip Widevine, mDNS, PDF, and Print Preview
+enable_widevine = false
+enable_mdns = false
+enable_pdf = false
+enable_print_preview = false
