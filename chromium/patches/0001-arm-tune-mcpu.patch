@@ -1,8 +1,19 @@
 diff --git a/build/config/compiler/BUILD.gn b/build/config/compiler/BUILD.gn
-index 5c0e75727f..d86625d6a5 100644
+index 5c0e75727f..1835d67866 100644
 --- a/build/config/compiler/BUILD.gn
 +++ b/build/config/compiler/BUILD.gn
-@@ -1271,6 +1271,20 @@ config("compiler_cpu_abi") {
+@@ -393,7 +393,9 @@ config("compiler") {
+       } else if (is_chromeos) {
+         cflags += [ "-fstack-protector-strong" ]
+       } else if ((is_posix && !is_nacl) || is_fuchsia) {
+-        if (current_os != "aix") {
++        if (is_android) {
++          cflags += [ "-fno-stack-protector" ]
++        } else if (current_os != "aix") {
+           # Not available on aix.
+           cflags += [ "-fstack-protector" ]
+         }
+@@ -1271,6 +1273,20 @@ config("compiler_cpu_abi") {
          cflags += [ "-mcpu=$arm_tune" ]
          ldflags += [ "-mcpu=$arm_tune" ]
        }
@@ -23,3 +34,13 @@ index 5c0e75727f..d86625d6a5 100644
      } else if (current_cpu == "arm64") {
        if (is_clang && !is_android && !is_nacl && !is_fuchsia &&
            !is_chromeos_device) {
+@@ -2285,6 +2301,9 @@ config("chromium_code") {
+       # _FORTIFY_SOURCE. Also, fortified build may fail when optimizations are
+       # disabled, so only do that for Release build.
+       fortify_level = "2"
++      if (is_android) {
++        fortify_level = "0"
++      }
+ 
+       # ChromeOS's toolchain supports a high-quality _FORTIFY_SOURCE=3
+       # implementation with a few custom glibc patches. Use that if it's

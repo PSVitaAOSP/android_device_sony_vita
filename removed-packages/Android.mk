@@ -105,6 +105,7 @@ LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_OVERRIDES_MODULES := \
     perfprofd \
     vndservicemanager \
+    android.hardware.configstore@1.0-service \
     cameraserver \
     android.hardware.camera.provider@2.4-service \
     drmserver \
