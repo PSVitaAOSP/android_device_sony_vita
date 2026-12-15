@@ -148,9 +148,12 @@ VipAvcDecoder::~VipAvcDecoder() {
         pthread_join(mThread, NULL);
     }
     if (mFd >= 0) {
-        stopOutput(false);
+        stopOutput();
         stopCapture();
         freeCapture();
+        for (size_t i = 0; i < mOutMaps.size(); i++) {
+            munmap(mOutMaps[i].ptr, mOutMaps[i].len);
+        }
         close(mFd);
     }
     for (int i = 0; i < 2; i++) {
@@ -295,13 +298,28 @@ bool VipAvcDecoder::setupOutput() {
     struct v4l2_requestbuffers rb;
     memset(&rb, 0, sizeof(rb));
     rb.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
-    rb.memory = V4L2_MEMORY_USERPTR;
+    rb.memory = V4L2_MEMORY_MMAP;
     rb.count = kNumDriverOutput;
     if (!xioctl(VIDIOC_REQBUFS, &rb, "REQBUFS OUTPUT")) {
         return false;
     }
     for (uint32_t i = 0; i < rb.count; i++) {
-        mOutPending.push(NULL);
+        struct v4l2_buffer b;
+        memset(&b, 0, sizeof(b));
+        b.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
+        b.memory = V4L2_MEMORY_MMAP;
+        b.index = i;
+        if (!xioctl(VIDIOC_QUERYBUF, &b, "QUERYBUF OUTPUT")) {
+            return false;
+        }
+        Mapping m;
+        m.len = b.length;
+        m.ptr = mmap(NULL, b.length, PROT_READ | PROT_WRITE, MAP_SHARED, mFd, b.m.offset);
+        if (m.ptr == MAP_FAILED) {
+            ALOGE("mmap OUTPUT: %s", strerror(errno));
+            return false;
+        }
+        mOutMaps.push(m);
         mOutFree.push(i);
     }
     return startOutput();
@@ -315,24 +333,16 @@ bool VipAvcDecoder::startOutput() {
 }
 
 /* a seek: the driver drops the units' stream; the buffers are all ours again */
-void VipAvcDecoder::stopOutput(bool notify) {
+void VipAvcDecoder::stopOutput() {
     int type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
 
-    if (mOutPending.isEmpty()) {
+    if (mOutMaps.isEmpty()) {
         return;
     }
     xioctl(VIDIOC_STREAMOFF, &type, "STREAMOFF OUTPUT");
     mOutputOn = false;
     mOutFree.clear();
-    for (size_t i = 0; i < mOutPending.size(); i++) {
-        BufferInfo *info = mOutPending[i];
-        if (info) {
-            mOutPending.editItemAt(i) = NULL;
-            info->mOwnedByUs = false;
-            if (notify) {
-                notifyEmptyBufferDone(info->mHeader);
-            }
-        }
+    for (size_t i = 0; i < mOutMaps.size(); i++) {
         mOutFree.push(i);
     }
     mOutQueued = 0;
@@ -345,18 +355,12 @@ void VipAvcDecoder::reclaimOutput() {
     for (;;) {
         memset(&b, 0, sizeof(b));
         b.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
-        b.memory = V4L2_MEMORY_USERPTR;
+        b.memory = V4L2_MEMORY_MMAP;
         if (ioctl(mFd, VIDIOC_DQBUF, &b) < 0) {
             if (errno != EAGAIN && errno != EINVAL) {
                 fail("DQBUF OUTPUT");
             }
             return;
-        }
-        if (b.index < mOutPending.size() && mOutPending[b.index]) {
-            BufferInfo *info = mOutPending[b.index];
-            mOutPending.editItemAt(b.index) = NULL;
-            info->mOwnedByUs = false;
-            notifyEmptyBufferDone(info->mHeader);
         }
         mOutFree.push(b.index);
         mOutQueued--;
@@ -366,29 +370,31 @@ void VipAvcDecoder::reclaimOutput() {
 void VipAvcDecoder::feedInput() {
     List<BufferInfo *> &inQueue = getPortQueue(kInputPortIndex);
 
-    if (mOutPending.isEmpty() && !inQueue.empty() && !setupOutput()) {
+    if (mOutMaps.isEmpty() && !inQueue.empty() && !setupOutput()) {
         fail("OUTPUT setup");
         return;
     }
-    if (!mOutPending.isEmpty() && !mOutputOn && !inQueue.empty() && !startOutput()) {
+    if (!mOutMaps.isEmpty() && !mOutputOn && !inQueue.empty() && !startOutput()) {
         fail("STREAMON OUTPUT");
         return;
     }
     while (!mError && !inQueue.empty() && !mOutFree.isEmpty() && !mInputEos) {
         BufferInfo *info = *inQueue.begin();
         OMX_BUFFERHEADERTYPE *header = info->mHeader;
-        bool eos = header->nFlags & OMX_BUFFERFLAG_EOS;
 
         if (header->nFilledLen) {
             int index = mOutFree.top();
             struct v4l2_buffer b;
 
+            if (header->nFilledLen > mOutMaps[index].len) {
+                fail("an access unit past the OUTPUT buffer");
+                return;
+            }
+            memcpy(mOutMaps[index].ptr, header->pBuffer + header->nOffset, header->nFilledLen);
             memset(&b, 0, sizeof(b));
             b.type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
-            b.memory = V4L2_MEMORY_USERPTR;
+            b.memory = V4L2_MEMORY_MMAP;
             b.index = index;
-            b.m.userptr = (unsigned long)(header->pBuffer + header->nOffset);
-            b.length = header->nFilledLen;
             b.bytesused = header->nFilledLen;
             b.timestamp.tv_sec = header->nTimeStamp / 1000000;
             b.timestamp.tv_usec = header->nTimeStamp % 1000000;
@@ -396,15 +402,13 @@ void VipAvcDecoder::feedInput() {
                 fail("QBUF OUTPUT");
                 return;
             }
-            inQueue.erase(inQueue.begin());
-            mOutPending.editItemAt(index) = info;
             mOutFree.pop();
             mOutQueued++;
-        } else {
-            inQueue.erase(inQueue.begin());
-            info->mOwnedByUs = false;
-            notifyEmptyBufferDone(header);
         }
+        bool eos = header->nFlags & OMX_BUFFERFLAG_EOS;
+        inQueue.erase(inQueue.begin());
+        info->mOwnedByUs = false;
+        notifyEmptyBufferDone(header);
         if (eos) {
             mInputEos = true;
             if (!mHeader || !mCaptureOn) {
@@ -766,7 +770,7 @@ void VipAvcDecoder::process() {
     if (mError) {
         return;
     }
-    if (!mOutPending.isEmpty()) {
+    if (!mOutMaps.isEmpty()) {
         reclaimOutput();
     }
     if (!mError && mOutputPortSettingsChange == NONE) {
@@ -825,7 +829,7 @@ void VipAvcDecoder::onPortReturning(OMX_U32 portIndex) {
 void VipAvcDecoder::onPortFlushCompleted(OMX_U32 portIndex) {
     if (portIndex == kInputPortIndex) {
         // a seek: the next access units start a new stream position
-        if (!mOutPending.isEmpty() && !startOutput()) {
+        if (!mOutMaps.isEmpty() && !startOutput()) {
             fail("STREAMON OUTPUT");
         }
         mOutputEos = false;

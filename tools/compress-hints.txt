@@ -16,8 +16,9 @@
 0 ^system/app/LatinIME/.*
 0 .*\.(png|jpg|jpeg|webp|ogg|mp3|mp4|webm|gz|xz|zst|zip)$
 
-# Tier 1: LZ4HC 16 KiB pclusters (large interactive apps, random mmap faults)
-16384 ^system/app/VitaChromium/.*
+# Tier 1: LZ4HC 32 KiB pclusters for VitaChromium (halves MSIF read commands),
+# 16 KiB for smaller interactive system apps
+32768 ^system/app/VitaChromium/.*
 16384 ^system/priv-app/Settings/.*
 16384 ^system/priv-app/DocumentsUI/.*
 16384 ^system/priv-app/PackageInstaller/.*

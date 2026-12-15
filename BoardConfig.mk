@@ -19,8 +19,8 @@ TARGET_CPU_ABI := armeabi-v7a
 TARGET_CPU_ABI2 := armeabi
 TARGET_CPU_SMP := true
 
-# jemalloc with one arena and no thread caches (external/jemalloc/Android.bp: "to save PSS")
-MALLOC_SVELTE := true
+# Enable jemalloc tcache + 2 arenas (with 336+ MiB MemAvailable, removes single-arena lock contention)
+MALLOC_SVELTE := false
 
 # 32-bit only board, but the Linux binder ABI is always the 64-bit one on
 # modern kernels (CONFIG_ANDROID_BINDER_IPC_32BIT is gone).
