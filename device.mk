@@ -38,9 +38,7 @@ PRODUCT_COPY_FILES += \
 #                        vita-upstream) on the kernel's psp2sgx DRM driver;
 #                        GLES 2.0.  The EGL and GLES front libraries in
 #                        /vendor/lib/egl, the driver in libgallium_dri.so
-#   vulkan.psp2sgx     - sgxv, Mesa's Vulkan driver for the SGX (README item 14). No
-#                        ro.hardware.vulkan until it draws: the loader finds no driver,
-#                        so apps and games stay on GLES; tests set the property themselves
+#   vulkan.psp2sgx     - sgxv, Mesa's Vulkan 1.0 driver for the SGX
 # ---------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
     android.hardware.graphics.allocator@2.0-impl \
@@ -55,9 +53,15 @@ PRODUCT_PACKAGES += \
     libgallium_dri \
     vulkan.psp2sgx
 
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.vulkan.level-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.level.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.version-1_0_3.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.version.xml \
+    frameworks/native/data/etc/android.hardware.vulkan.compute-0.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.vulkan.compute.xml
+
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.hardware.egl=mesa \
     ro.hardware.hwcomposer=vita \
+    ro.hardware.vulkan=psp2sgx \
     ro.opengles.version=196610 \
     ro.sf.lcd_density=160
 
@@ -233,7 +237,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     pm.dexopt.first-boot=space \
     pm.dexopt.boot=space \
     pm.dexopt.install=space \
-    pm.dexopt.bg-dexopt=space \
+    pm.dexopt.bg-dexopt=space-profile \
     pm.dexopt.ab-ota=space \
     pm.dexopt.inactive=space \
     pm.dexopt.shared=space \
@@ -246,9 +250,10 @@ PRODUCT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.dex2oat-flags=--no-watch-dog
 
-# No telephony
+# No telephony; disable LocationManagerService (Vita has no GPS)
 PRODUCT_PROPERTY_OVERRIDES += \
-    ro.radio.noril=yes
+    ro.radio.noril=yes \
+    config.disable_location=true
 
 # SELinux runs permissive; disable logd's audit listener to match audit=0 on the kernel cmdline
 PRODUCT_PROPERTY_OVERRIDES += \
@@ -299,7 +304,7 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_PROPERTY_OVERRIDES += \
     wifi.interface=mlan0 \
-    wifi.supplicant_scan_interval=15
+    wifi.supplicant_scan_interval=120
 
 # ---------------------------------------------------------------------------
 # Input: Syscon buttons/sticks and the front (touch screen) and rear (pointer

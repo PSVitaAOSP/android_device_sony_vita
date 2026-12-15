@@ -44,6 +44,7 @@ enable_libaom = false
 
 # Strip Widevine, mDNS, PDF, and Print Preview
 enable_widevine = false
+enable_gwp_asan = false
 enable_mdns = false
 enable_pdf = false
 enable_print_preview = false
