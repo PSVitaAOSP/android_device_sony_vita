@@ -164,6 +164,7 @@ struct vita_hwc_context {
     buffer_handle_t client_target;
     int client_fence;
     bool validated;
+    bool device_bypass;
 
     /* DEVICE composition: the release fence of the frame on screen (or queued),
      * created at validate, handed out at present, paired with the next commit */
@@ -524,6 +525,28 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
     return fb.fb_id;
 }
 
+static void kms_destroy_boot_buffers(struct vita_kms *kms)
+{
+    for (int i = 0; i < 2; i++) {
+        struct vita_kms_buffer *b = &kms->buf[i];
+        if (b->map) {
+            munmap(b->map, b->size);
+            b->map = nullptr;
+        }
+        if (b->fb_id) {
+            kms_ioctl(kms->fd, DRM_IOCTL_MODE_RMFB, &b->fb_id);
+            b->fb_id = 0;
+        }
+        if (b->handle) {
+            struct drm_mode_destroy_dumb destroy = {};
+            destroy.handle = b->handle;
+            kms_ioctl(kms->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy);
+            b->handle = 0;
+        }
+        b->size = 0;
+    }
+}
+
 /*
  * One frame: a nonblocking commit of the target, shown once @acquire_fence
  * (the composition's, or -1) has signalled. Returns the commit's out fence,
@@ -545,6 +568,8 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
 
     if (!fb_id || !kms_wait_present(kms, 100))
         return -1;
+    if (kms->front_fb && (kms->buf[0].handle || kms->buf[1].handle))
+        kms_destroy_boot_buffers(kms);
     props[n] = kms->prop_fb_id;
     values[n++] = fb_id;
     if (acquire_fence >= 0) {
@@ -1239,7 +1264,7 @@ static int32_t hwc2_validate_display(hwc2_device_t *dev, hwc2_display_t display,
     }
     if (nvisible == 1 && !ctx->blanked && ctx->sw_timeline >= 0 && single->buffer &&
         single->requested == HWC2_COMPOSITION_DEVICE &&
-        property_get_bool("debug.hwc.vita.device_bypass", true) &&
+        ctx->device_bypass &&
         single->blend == HWC2_BLEND_MODE_NONE && single->plane_alpha == 1.0f &&
         single->transform == 0 &&
         (single->dataspace == HAL_DATASPACE_UNKNOWN || single->dataspace == HAL_DATASPACE_SRGB ||
@@ -1473,6 +1498,7 @@ static int hwc_device_open(const struct hw_module_t *module, const char *name,
     ctx->sw_timeline = -1;
     ctx->pending_release = -1;
     ctx->device_release = -1;
+    ctx->device_bypass = property_get_bool("debug.hwc.vita.device_bypass", true);
 
     err = hw_get_module(GRALLOC_HARDWARE_MODULE_ID, (const hw_module_t **)&ctx->gralloc);
     if (err) {

@@ -38,7 +38,7 @@ import sys
 import uuid
 
 SECTOR = 512
-ALIGN = 1 << 20                 # partitions start on 1 MiB boundaries
+ALIGN = 4 << 20                 # partitions start on 4 MiB SD AU boundaries
 ENTRIES = 128
 ENTRY_SIZE = 128
 
@@ -48,7 +48,7 @@ ANDROID_BOOT = uuid.UUID('49a4d17f-93a3-45c1-a0de-f50b2ebe2599')
 # name, image, size (BoardConfig.mk), type
 PARTITIONS = [
     ('boot', 'boot.img', 32 << 20, ANDROID_BOOT),
-    ('system', 'system.f2fs.img', 1610612736, LINUX_FS),
+    ('system', 'system.erofs.img', 1610612736, LINUX_FS),
     ('vendor', 'vendor.f2fs.img', 268435456, LINUX_FS),
     ('userdata', 'userdata.f2fs.img', 2147483648, LINUX_FS),
     ('cache', 'cache.img', 16777216, LINUX_FS),
@@ -111,7 +111,7 @@ def make_f2fs_image(path, size):
         sys.exit('make_f2fs not found; run "m make_f2fs" or put mkfs.f2fs on PATH')
     with open(path, 'wb') as f:
         f.truncate(size)
-    subprocess.run([tool, '-f', '-l', 'userdata', path], check=True,
+    subprocess.run([tool, '-f', '-l', 'userdata', '-s', '2', path], check=True,
                    stdout=subprocess.DEVNULL)
 
 

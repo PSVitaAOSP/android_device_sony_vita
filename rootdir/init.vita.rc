@@ -43,9 +43,10 @@ on post-fs
     write /proc/sys/vm/dirty_bytes 12582912
     write /proc/sys/vm/dirty_expire_centisecs 500
     write /proc/sys/vm/watermark_scale_factor 20
+    write /proc/sys/vm/watermark_boost_factor 0
     # Block-layer tuning for slow SD/MSIF-backed vitaemmc & vitasdcard
     write /sys/block/vitaemmc/queue/scheduler mq-deadline
-    write /sys/block/vitaemmc/queue/read_ahead_kb 64
+    write /sys/block/vitaemmc/queue/read_ahead_kb 256
     write /sys/block/vitaemmc/queue/nr_requests 32
     write /sys/block/vitaemmc/queue/rotational 0
     write /sys/block/vitaemmc/queue/add_random 0
@@ -89,7 +90,7 @@ on boot
     # Re-apply after init.rc's on boot resets dirty_background_ratio / read_ahead_kb
     write /proc/sys/vm/dirty_background_bytes 4194304
     write /proc/sys/vm/dirty_bytes 12582912
-    write /sys/block/vitaemmc/queue/read_ahead_kb 64
+    write /sys/block/vitaemmc/queue/read_ahead_kb 256
     write /sys/block/vitasdcard/queue/read_ahead_kb 64
 
 # Wi-Fi: mwifiex_sdio (Marvell 88W8787 on SceSdif2) names its station
