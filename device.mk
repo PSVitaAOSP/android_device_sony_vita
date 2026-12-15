@@ -24,6 +24,7 @@ PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/rootdir/init.vita.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.vita.rc \
     $(DEVICE_PATH)/rootdir/init.vita.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.vita.usb.rc \
     $(DEVICE_PATH)/rootdir/init.vita.overlayfs.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.vita.overlayfs.sh \
+    $(DEVICE_PATH)/rootdir/init.vita.irq.sh:$(TARGET_COPY_OUT_VENDOR)/bin/init.vita.irq.sh \
     $(DEVICE_PATH)/rootdir/fstab.vita:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.vita \
     $(DEVICE_PATH)/rootdir/ueventd.vita.rc:$(TARGET_COPY_OUT_VENDOR)/ueventd.rc
 
@@ -216,9 +217,12 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # (installs, updates, background and shared-library dexopt) with "space".
 # No profiles are needed for that, so the runtime keeps none.
 PRODUCT_DEX_PREOPT_DEFAULT_FLAGS := --compiler-filter=space
+PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet
 PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := space
 PRODUCT_DEX_PREOPT_BOOT_IMAGE_COMPILE_ALL := true
 PRODUCT_PROPERTY_OVERRIDES += \
+    ro.audio.flinger_standbytime_ms=1000 \
+    af.resampler.quality=5 \
     pm.dexopt.first-boot=space \
     pm.dexopt.boot=space \
     pm.dexopt.install=space \

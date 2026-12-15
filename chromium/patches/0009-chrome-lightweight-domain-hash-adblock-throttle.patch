@@ -43,7 +43,7 @@ new file mode 100644
 index 0000000000..55b0f91d16
 --- /dev/null
 +++ b/chrome/common/vita_adblock_throttle.h
-@@ -0,0 +1,16300 @@
+@@ -0,0 +1,16302 @@
 +// Vita lightweight domain-hash & ad-path URLLoaderThrottle.
 +#ifndef CHROME_COMMON_VITA_ADBLOCK_THROTTLE_H_
 +#define CHROME_COMMON_VITA_ADBLOCK_THROTTLE_H_
@@ -16284,7 +16284,9 @@ index 0000000000..55b0f91d16
 +      path.find("/api/stats/atr") != std::string_view::npos ||
 +      path.find("/api/stats/playback") != std::string_view::npos ||
 +      path.find("/pcs/activeview") != std::string_view::npos ||
-+      path.find("/error_204") != std::string_view::npos) {
++      path.find("/error_204") != std::string_view::npos ||
++      path.find("/generate_204") != std::string_view::npos ||
++      path.find("/an_webp/") != std::string_view::npos) {
 +    return true;
 +  }
 +  return false;
