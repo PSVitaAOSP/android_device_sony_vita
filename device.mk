@@ -248,7 +248,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # ran them again into the limit. Without it they finish once (system_server's watchdog did
 # not fire in 37 minutes of it).
 PRODUCT_PROPERTY_OVERRIDES += \
-    dalvik.vm.dex2oat-flags=--no-watch-dog
+    dalvik.vm.dex2oat-flags=--no-watch-dog \
+    dalvik.vm.extra-opts=-Xnorelocate
 
 # No telephony; disable LocationManagerService (Vita has no GPS)
 PRODUCT_PROPERTY_OVERRIDES += \

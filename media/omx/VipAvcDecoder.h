@@ -65,8 +65,8 @@ private:
     bool mLastPending;          // an EOS buffer is due once an output buffer comes
     bool mSourceChange;         // a new size, applied once the pictures before it are out
 
-    // OUTPUT: MMAP buffers, filled from the input port's
-    Vector<Mapping> mOutMaps;
+    // OUTPUT: USERPTR buffers pointing directly at input OMX buffers (zero copy)
+    Vector<BufferInfo *> mOutPending;
     Vector<int> mOutFree;
     size_t mOutQueued;
 
@@ -101,7 +101,7 @@ private:
     bool xioctl(unsigned long request, void *arg, const char *what);
     bool setupOutput();
     bool startOutput();
-    void stopOutput();
+    void stopOutput(bool notify = true);
     bool setupCapture();
     void stopCapture();
     void freeCapture();

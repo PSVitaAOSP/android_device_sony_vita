@@ -44,6 +44,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -165,6 +166,8 @@ struct vita_hwc_context {
     int client_fence;
     bool validated;
     bool device_bypass;
+    const struct vita_handle *validated_vh;
+    uint32_t validated_fb;
 
     /* DEVICE composition: the release fence of the frame on screen (or queued),
      * created at validate, handed out at present, paired with the next commit */
@@ -557,7 +560,10 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
 {
     struct vita_kms *kms = &ctx->kms;
     struct drm_mode_atomic atomic = {};
-    uint32_t fb_id = kms_buffer_fb(ctx, vh);
+    uint32_t fb_id = (ctx->validated_vh == vh && ctx->validated_fb) ?
+                     ctx->validated_fb : kms_buffer_fb(ctx, vh);
+    ctx->validated_vh = nullptr;
+    ctx->validated_fb = 0;
     uint32_t objs[2] = { kms->plane_id, kms->crtc_id };
     uint32_t count_props[2] = { acquire_fence >= 0 ? 2u : 1u, 1 };
     uint32_t props[3];
@@ -704,6 +710,7 @@ static void *vsync_loop(void *arg)
     struct vita_hwc_context *ctx = (struct vita_hwc_context *)arg;
     struct timespec next;
 
+    setpriority(PRIO_PROCESS, 0, -8);
     clock_gettime(CLOCK_MONOTONIC, &next);
 
     for (;;) {
@@ -1280,16 +1287,20 @@ static int32_t hwc2_validate_display(hwc2_device_t *dev, hwc2_display_t display,
             vh->width == (int)ctx->width && vh->height == (int)ctx->height &&
             single->source_crop.left == 0.0f && single->source_crop.top == 0.0f &&
             single->source_crop.right == (float)vh->width &&
-            single->source_crop.bottom == (float)vh->height &&
-            kms_buffer_fb(ctx, vh)) {
-            int fence = release_fence_create(ctx, ctx->sw_pt + 1);
+            single->source_crop.bottom == (float)vh->height) {
+            uint32_t fb_id = kms_buffer_fb(ctx, vh);
+            if (fb_id) {
+                int fence = release_fence_create(ctx, ctx->sw_pt + 1);
 
-            if (fence >= 0) {
-                single->accepted = HWC2_COMPOSITION_DEVICE;
-                ctx->pending_release = fence;
-                ctx->pending_pt = ctx->sw_pt + 1;
-            } else {
-                ALOGE("release fence creation failed; staying with client composition");
+                if (fence >= 0) {
+                    single->accepted = HWC2_COMPOSITION_DEVICE;
+                    ctx->pending_release = fence;
+                    ctx->pending_pt = ctx->sw_pt + 1;
+                    ctx->validated_vh = vh;
+                    ctx->validated_fb = fb_id;
+                } else {
+                    ALOGE("release fence creation failed; staying with client composition");
+                }
             }
         }
     }
@@ -1326,6 +1337,8 @@ static int32_t hwc2_set_layer_buffer(hwc2_device_t *dev, hwc2_display_t display,
         close(l.acquire_fence);
     l.buffer = buffer;
     l.acquire_fence = acquireFence;
+    ctx->validated_vh = nullptr;
+    ctx->validated_fb = 0;
     return HWC2_ERROR_NONE;
 }
 
