@@ -217,12 +217,16 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # (installs, updates, background and shared-library dexopt) with "space".
 # No profiles are needed for that, so the runtime keeps none.
 PRODUCT_DEX_PREOPT_DEFAULT_FLAGS := --compiler-filter=space
-PRODUCT_DEXPREOPT_SPEED_APPS += SystemUI Trebuchet
+PRODUCT_ART_USE_READ_BARRIER := false
+PRODUCT_DEX_PREOPT_MODULE_CONFIGS += \
+    SystemUI=--compiler-filter=speed \
+    Trebuchet=--compiler-filter=speed
 PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := space
 PRODUCT_DEX_PREOPT_BOOT_IMAGE_COMPILE_ALL := true
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.audio.flinger_standbytime_ms=1000 \
     af.resampler.quality=5 \
+    ro.input.noresample=1 \
     pm.dexopt.first-boot=space \
     pm.dexopt.boot=space \
     pm.dexopt.install=space \

@@ -1,3 +1,4 @@
 import("//out/common.gni")
 chrome_pgo_phase = 2
 pgo_data_path = "//out/pgo/vita.profdata"
+chrome_orderfile_path = "//out/pgo/vita.orderfile.txt"

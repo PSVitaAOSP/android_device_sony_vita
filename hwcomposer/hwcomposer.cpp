@@ -21,8 +21,8 @@
  * is skipped. debug.hwc.vita.device_bypass=0 turns the fast path off at
  * runtime. Its buffer is released behind a sw_sync fence that a worker
  * thread signals once the next commit's out fence has fired: the frame after
- * it has reached the screen, so this one is off it. The display offers only
- * XRGB/XBGR8888 without scaling, so YUV video layers stay client layers.
+ * it has reached the screen, so this one is off it. Fullscreen RGB8888 and
+ * scaled YUV420 (I420) layers are scanned out directly on IFTU primary plane A.
  *
  * The module is HWC2: HWC2On1Adapter takes an HWC1 retire fence for the
  * present fence of the frame after it, so with a fence that signals when its

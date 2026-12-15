@@ -39,11 +39,11 @@ raster, V8 heap, and feature defaults tested on PlayStation Vita (512 MiB RAM).
 +    cl->AppendSwitchASCII(blink::switches::kGpuRasterizationMSAASampleCount,
 +                          "0");
 +  if (!cl->HasSwitch(switches::kGpuProgramCacheSizeKb))
-+    cl->AppendSwitchASCII(switches::kGpuProgramCacheSizeKb, "1024");
++    cl->AppendSwitchASCII(switches::kGpuProgramCacheSizeKb, "2048");
 +  if (!cl->HasSwitch(blink::switches::kJavaScriptFlags)) {
 +    cl->AppendSwitchASCII(blink::switches::kJavaScriptFlags,
-+                          "--optimize-for-size --max-old-space-size=80 "
-+                          "--max-semi-space-size=2");
++                          "--max-old-space-size=80 --max-semi-space-size=4 "
++                          "--concurrent-sparkplug");
 +  }
 +
    if (cl->GetSwitchValueASCII(switches::kProcessType).empty()) {

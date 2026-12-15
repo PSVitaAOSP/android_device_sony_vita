@@ -48,8 +48,8 @@
 #define DEVICE_CODEC 0
 #define DEVICE_HDMI 1
 #define RATE 48000
-/* One of SceAudio's output buffers */
-#define PERIOD_FRAMES 1024
+/* Half of SceAudio's 1024-frame buffer: 42.7 ms total, enables AudioFlinger FastMixer */
+#define PERIOD_FRAMES 512
 #define PERIOD_COUNT 4
 #define FRAME_BYTES 4
 

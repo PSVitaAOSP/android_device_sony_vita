@@ -8,6 +8,7 @@
 0 ^system/xbin/.*
 0 ^system/etc/.*
 0 ^system/lib/.*
+0 ^system/vendor/.*
 0 ^system/framework/arm/boot.*
 0 ^system/framework/.*\.(jar|vdex|odex|art|oat)$
 0 ^system/priv-app/SystemUI/.*

@@ -33,9 +33,16 @@
     <!-- The Syscon buttons are not mapped to Android keys yet: keep a navbar -->
     <bool name="config_showNavigationBar">true</bool>
 
-    <!-- SQLite in WAL mode: sync the WAL only at checkpoints (NORMAL) rather
-         than on every commit (FULL). WAL stays consistent after a power
-         loss; only the last transactions before it can be rolled back. Saves
-         an fsync per commit. -->
+    <!-- SQLite: default to WAL + NORMAL sync across all DBs to cut fsync stalls -->
+    <string name="db_default_journal_mode" translatable="false">WAL</string>
+    <string name="db_default_sync_mode" translatable="false">NORMAL</string>
     <string name="db_wal_sync_mode" translatable="false">NORMAL</string>
+
+    <!-- Pin hot UI binaries (~16 MiB) so YouTube/Chrome page-cache churn never evicts them -->
+    <string-array translatable="false" name="config_defaultPinnerServiceFiles">
+        <item>/system/priv-app/SystemUI/SystemUI.apk</item>
+        <item>/system/priv-app/SystemUI/oat/arm/SystemUI.odex</item>
+        <item>/system/priv-app/Trebuchet/Trebuchet.apk</item>
+        <item>/system/priv-app/Trebuchet/oat/arm/Trebuchet.odex</item>
+    </string-array>
 </resources>
