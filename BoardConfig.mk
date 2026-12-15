@@ -104,7 +104,7 @@ BOARD_KERNEL_TAGS_OFFSET := 0x00000100
 # needs only an edit on the card: fbcon redraws the screen in the uncached
 # framebuffer for every line.
 BOARD_KERNEL_CMDLINE := androidboot.hardware=vita
-BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive audit=0 printk.devkmsg=on
+BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive audit=0 printk.devkmsg=on psi=1
 BOARD_KERNEL_CMDLINE += root=PARTLABEL=system rootfstype=f2fs ro rootwait init=/init
 BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/bootimg.mk
 VITA_DTBS := vita1000 vita2000 pstv vita-devkit
@@ -134,6 +134,7 @@ BOARD_ROOT_EXTRA_FOLDERS := odm
 # properties and sepolicy, HIDL HALs listed in the vendor manifest.
 # ---------------------------------------------------------------------------
 BOARD_VNDK_VERSION := current
+BOARD_VNDK_RUNTIME_DISABLE := true
 BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := true
 DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
 DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
