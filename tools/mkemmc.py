@@ -49,7 +49,6 @@ ANDROID_BOOT = uuid.UUID('49a4d17f-93a3-45c1-a0de-f50b2ebe2599')
 PARTITIONS = [
     ('boot', 'boot.img', 32 << 20, ANDROID_BOOT),
     ('system', 'system.erofs.img', 1610612736, LINUX_FS),
-    ('vendor', 'vendor.f2fs.img', 268435456, LINUX_FS),
     ('userdata', 'userdata.f2fs.img', 2147483648, LINUX_FS),
     ('cache', 'cache.img', 16777216, LINUX_FS),
     ('recovery', 'recovery.img', 32 << 20, ANDROID_BOOT),

@@ -146,8 +146,7 @@ PRODUCT_PACKAGES += \
 # ---------------------------------------------------------------------------
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
-    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
-    frameworks/native/data/etc/android.hardware.usb.accessory.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.accessory.xml
+    frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml
 
 # ---------------------------------------------------------------------------
 # Low RAM (512 MiB): zram swap, small heaps. The 7.3 kernel has no
@@ -209,7 +208,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.logd.size=64K \
     ro.logd.size.main=64K \
     ro.logd.size.system=64K \
-    ro.logd.size.events=64K
+    ro.logd.size.events=64K \
+    ro.netd.no_accounting=1
 
 # Compile all Java code ahead of time: every app and jar with "space" (AOT native code
 # optimized for smaller .odex size to cut SD2Vita read I/O and page-cache pressure),

@@ -85,7 +85,7 @@ MIN_HOLE = (1 << 20) // SPARSE_BLOCK
 SPARSE_MAGIC = 0xed26ff3a
 SPARSE_HEADER = 512             # file_hdr_sz and chunk_hdr_sz: data on card sectors
 CHUNK_RAW, CHUNK_DONT_CARE = 0xcac1, 0xcac3
-READ_ONLY = {'boot.img', 'system.img', 'vendor.img', 'recovery.img'}
+READ_ONLY = {'boot.img', 'system.img', 'recovery.img'}
 
 
 def header(fmt, *values):

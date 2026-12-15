@@ -127,9 +127,6 @@ BOARD_CACHEIMAGE_PARTITION_SIZE := 16777216
 BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_ROOT_EXTRA_FOLDERS := odm
 
-# Disable ART Baker read barriers (use CMS GC: removes inline read barriers from all AOT code)
-ART_USE_READ_BARRIER := false
-
 # ---------------------------------------------------------------------------
 # Merged /system/vendor (/vendor -> /system/vendor) and HIDL HAL manifest
 # ---------------------------------------------------------------------------

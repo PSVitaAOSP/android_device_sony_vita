@@ -33,6 +33,9 @@
     <!-- The Syscon buttons are not mapped to Android keys yet: keep a navbar -->
     <bool name="config_showNavigationBar">true</bool>
 
+    <!-- Sustained performance mode for gamepad/emulator sessions (power.vita) -->
+    <bool name="config_sustainedPerformanceModeSupported">true</bool>
+
     <!-- SQLite: default to WAL + NORMAL sync across all DBs to cut fsync stalls -->
     <string name="db_default_journal_mode" translatable="false">WAL</string>
     <string name="db_default_sync_mode" translatable="false">NORMAL</string>
