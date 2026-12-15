@@ -25,6 +25,7 @@
     <bool name="config_sf_limitedAlpha">true</bool>
     <bool name="config_sf_slowBlur">true</bool>
     <bool name="config_enableLockScreenRotation">false</bool>
+    <bool name="config_supportsMultiWindow">false</bool>
 
     <!-- The headphone jack is a switch of the Syscon button device (SW_HEADPHONE_INSERT) -->
     <bool name="config_useDevInputEventForAudioJack">true</bool>
