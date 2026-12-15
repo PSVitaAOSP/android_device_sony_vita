@@ -1,0 +1,68 @@
+diff --git a/base/android/java/src/org/chromium/base/CommandLineInitUtil.java b/base/android/java/src/org/chromium/base/CommandLineInitUtil.java
+index 73fe0a6a1e..4f6426885f 100644
+--- a/base/android/java/src/org/chromium/base/CommandLineInitUtil.java
++++ b/base/android/java/src/org/chromium/base/CommandLineInitUtil.java
+@@ -62,6 +62,10 @@ public final class CommandLineInitUtil {
+             commandLineFile = new File(COMMAND_LINE_FILE_PATH, fileName);
+         }
+         CommandLine.initFromFile(commandLineFile.getPath());
++        CommandLine cl = CommandLine.getInstance();
++        if (!cl.hasSwitch("single-process")) cl.appendSwitch("single-process");
++        if (!cl.hasSwitch("no-sandbox")) cl.appendSwitch("no-sandbox");
++        if (!cl.hasSwitch("test-type")) cl.appendSwitch("test-type");
+     }
+ 
+     /**
+diff --git a/chrome/browser/android/chrome_startup_flags.cc b/chrome/browser/android/chrome_startup_flags.cc
+index 85b79db6a5..57738db136 100644
+--- a/chrome/browser/android/chrome_startup_flags.cc
++++ b/chrome/browser/android/chrome_startup_flags.cc
+@@ -22,4 +22,34 @@ void SetChromeSpecificCommandLineFlags() {
+   base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
+   if (!command_line->HasSwitch(switches::kEnableDomDistiller))
+     command_line->AppendSwitch(switches::kEnableDomDistiller);
++
++  // Vita 512 MiB single-process & low-RAM defaults (built in so no external
++  // chrome-command-line file is needed).
++  auto append_flag = [&](const char* name) {
++    if (!command_line->HasSwitch(name))
++      command_line->AppendSwitch(name);
++  };
++  auto append_val = [&](const char* name, const char* val) {
++    if (!command_line->HasSwitch(name))
++      command_line->AppendSwitchASCII(name, val);
++  };
++  append_flag("single-process");
++  append_flag("no-sandbox");
++  append_flag("test-type");
++  append_flag("enable-low-end-device-mode");
++  append_val("num-raster-threads", "1");
++  append_val("gpu-rasterization-msaa-sample-count", "0");
++  append_val("gpu-program-cache-size-kb", "1024");
++  append_val("disk-cache-size", "16777216");
++  append_val("media-cache-size", "8388608");
++  append_val("js-flags",
++             "--optimize-for-size --max-old-space-size=80 --max-semi-space-size=2");
++
++  const std::string disabled =
++      "BackForwardCache,SpareRendererForSitePerProcess,Prerender2,"
++      "MediaRouter,OptimizationGuideModelDownloading,PaintHolding";
++  std::string existing = command_line->GetSwitchValueASCII("disable-features");
++  command_line->AppendSwitchASCII(
++      "disable-features",
++      existing.empty() ? disabled : existing + "," + disabled);
+ }
+diff --git a/content/public/android/java/src/org/chromium/content/browser/ChildProcessLauncherHelperImpl.java b/content/public/android/java/src/org/chromium/content/browser/ChildProcessLauncherHelperImpl.java
+index a7ecf74015..741ac3f31b 100644
+--- a/content/public/android/java/src/org/chromium/content/browser/ChildProcessLauncherHelperImpl.java
++++ b/content/public/android/java/src/org/chromium/content/browser/ChildProcessLauncherHelperImpl.java
+@@ -463,6 +463,9 @@ public final class ChildProcessLauncherHelperImpl {
+     }
+ 
+     private static void warmUpOnLauncherThread(Context context) {
++        if (org.chromium.base.CommandLine.getInstance().hasSwitch("single-process")) {
++            return;
++        }
+         if (sSpareSandboxedConnection != null && !sSpareSandboxedConnection.isEmpty()) {
+             return;
+         }
