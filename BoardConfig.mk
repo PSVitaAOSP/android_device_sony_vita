@@ -131,11 +131,8 @@ BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_ROOT_EXTRA_FOLDERS := odm
 
 # ---------------------------------------------------------------------------
-# Treble (Android 8.1 launch rules): split /vendor, VNDK enforced, split
-# properties and sepolicy, HIDL HALs listed in the vendor manifest.
+# Split /vendor, properties and HIDL HAL manifest (VNDK/Treble disabled)
 # ---------------------------------------------------------------------------
-BOARD_VNDK_VERSION := current
-BOARD_VNDK_RUNTIME_DISABLE := true
 BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := true
 DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
 DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
