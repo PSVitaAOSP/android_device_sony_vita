@@ -202,7 +202,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     ro.lmk.upgrade_pressure=72 \
     ro.lmk.medium=700 \
     dalvik.vm.heapgrowthlimit=128m \
-    dalvik.vm.heapsize=256m \
+    dalvik.vm.heapsize=192m \
     persist.sys.ui.hw=true \
     ro.zygote.disable_gl_preload=true \
     ro.logd.size=64K \
@@ -241,7 +241,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # ran them again into the limit. Without it they finish once (system_server's watchdog did
 # not fire in 37 minutes of it).
 PRODUCT_PROPERTY_OVERRIDES += \
-    dalvik.vm.dex2oat-flags=--no-watch-dog \
+    dalvik.vm.dex2oat-flags=--no-watch-dog -j2 \
     dalvik.vm.extra-opts=-Xnorelocate
 
 # No telephony; disable LocationManagerService (Vita has no GPS)

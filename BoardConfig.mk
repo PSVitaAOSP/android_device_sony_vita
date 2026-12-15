@@ -105,7 +105,7 @@ BOARD_KERNEL_TAGS_OFFSET := 0x00000100
 # framebuffer for every line.
 BOARD_KERNEL_CMDLINE := androidboot.hardware=vita
 BOARD_KERNEL_CMDLINE += androidboot.selinux=permissive audit=0 printk.devkmsg=on psi=1
-BOARD_KERNEL_CMDLINE += mwifiex.disable_auto_ds=1
+BOARD_KERNEL_CMDLINE += mwifiex.disable_auto_ds=1 firmware_class.path=/vendor/firmware
 BOARD_KERNEL_CMDLINE += root=PARTLABEL=system rootfstype=erofs ro rootwait init=/init
 BOARD_CUSTOM_BOOTIMG_MK := $(DEVICE_PATH)/bootimg.mk
 VITA_DTBS := vita1000 vita2000 pstv vita-devkit

@@ -67,10 +67,18 @@ static int openVip() {
     char path[64], name[32];
 
     if (sCachedIndex >= 0) {
-        snprintf(path, sizeof(path), "/dev/video%d", sCachedIndex);
-        int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
-        if (fd >= 0) {
-            return fd;
+        snprintf(path, sizeof(path), "/sys/class/video4linux/video%d/name", sCachedIndex);
+        int f = open(path, O_RDONLY | O_CLOEXEC);
+        if (f >= 0) {
+            ssize_t n = read(f, name, sizeof(name) - 1);
+            close(f);
+            if (n >= 8 && !strncmp(name, "vita-vip", 8)) {
+                snprintf(path, sizeof(path), "/dev/video%d", sCachedIndex);
+                int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+                if (fd >= 0) {
+                    return fd;
+                }
+            }
         }
         sCachedIndex = -1;
     }
