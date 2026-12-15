@@ -40,10 +40,10 @@ index 46ac5f283e..5919b46384 100644
    // Don't add them for frame requests.
 diff --git a/chrome/common/vita_adblock_throttle.h b/chrome/common/vita_adblock_throttle.h
 new file mode 100644
-index 0000000000..45cf770c1b
+index 0000000000..55b0f91d16
 --- /dev/null
 +++ b/chrome/common/vita_adblock_throttle.h
-@@ -0,0 +1,16266 @@
+@@ -0,0 +1,16300 @@
 +// Vita lightweight domain-hash & ad-path URLLoaderThrottle.
 +#ifndef CHROME_COMMON_VITA_ADBLOCK_THROTTLE_H_
 +#define CHROME_COMMON_VITA_ADBLOCK_THROTTLE_H_
@@ -54,6 +54,7 @@ index 0000000000..45cf770c1b
 +#include <string_view>
 +
 +#include "net/base/net_errors.h"
++#include "net/url_request/redirect_info.h"
 +#include "services/network/public/cpp/resource_request.h"
 +#include "services/network/public/mojom/fetch_api.mojom-shared.h"
 +#include "third_party/blink/public/common/loader/url_loader_throttle.h"
@@ -16277,7 +16278,13 @@ index 0000000000..45cf770c1b
 +      path.find("/ptracking") != std::string_view::npos ||
 +      path.find("/get_midroll_info") != std::string_view::npos ||
 +      path.find("/youtubei/v1/log_event") != std::string_view::npos ||
-+      path.find("/svc/shreddit/events") != std::string_view::npos) {
++      path.find("/svc/shreddit/events") != std::string_view::npos ||
++      path == "/sw.js" ||
++      path.find("/api/stats/qoe") != std::string_view::npos ||
++      path.find("/api/stats/atr") != std::string_view::npos ||
++      path.find("/api/stats/playback") != std::string_view::npos ||
++      path.find("/pcs/activeview") != std::string_view::npos ||
++      path.find("/error_204") != std::string_view::npos) {
 +    return true;
 +  }
 +  return false;
@@ -16291,18 +16298,45 @@ index 0000000000..45cf770c1b
 +  void DetachFromCurrentSequence() override {}
 +  void WillStartRequest(network::ResourceRequest* request,
 +                        bool* defer) override;
++  void WillRedirectRequest(
++      net::RedirectInfo* redirect_info,
++      const network::mojom::URLResponseHead& response_head,
++      bool* defer,
++      std::vector<std::string>* to_be_removed_request_headers,
++      net::HttpRequestHeaders* modified_request_headers,
++      net::HttpRequestHeaders* modified_cors_exempt_request_headers) override;
++
++ private:
++  bool is_main_frame_document_ = false;
 +};
 +
 +inline void VitaAdBlockThrottle::WillStartRequest(
 +    network::ResourceRequest* request,
 +    bool* defer) {
-+  if (!request->url.SchemeIsHTTPOrHTTPS()) return;
 +  if (request->destination == network::mojom::RequestDestination::kDocument &&
 +      request->is_outermost_main_frame) {
++    is_main_frame_document_ = true;
 +    return;
 +  }
++  if (!request->url.SchemeIsHTTPOrHTTPS()) return;
 +  std::string_view host = request->url.host_piece();
 +  if (IsHostBlocked(host) || IsKnownAdPath(host, request->url.path_piece())) {
++    delegate_->CancelWithError(net::ERR_BLOCKED_BY_CLIENT, "VitaAdBlock");
++  }
++}
++
++inline void VitaAdBlockThrottle::WillRedirectRequest(
++    net::RedirectInfo* redirect_info,
++    const network::mojom::URLResponseHead& response_head,
++    bool* defer,
++    std::vector<std::string>* to_be_removed_request_headers,
++    net::HttpRequestHeaders* modified_request_headers,
++    net::HttpRequestHeaders* modified_cors_exempt_request_headers) {
++  if (is_main_frame_document_) return;
++  if (!redirect_info->new_url.SchemeIsHTTPOrHTTPS()) return;
++  std::string_view host = redirect_info->new_url.host_piece();
++  if (IsHostBlocked(host) ||
++      IsKnownAdPath(host, redirect_info->new_url.path_piece())) {
 +    delegate_->CancelWithError(net::ERR_BLOCKED_BY_CLIENT, "VitaAdBlock");
 +  }
 +}

@@ -17,7 +17,7 @@ index 73fe0a6a1e..111ff3c255 100644
  
      /**
 diff --git a/chrome/browser/android/chrome_startup_flags.cc b/chrome/browser/android/chrome_startup_flags.cc
-index 85b79db6a5..154315719e 100644
+index 85b79db6a5..bd7f746b69 100644
 --- a/chrome/browser/android/chrome_startup_flags.cc
 +++ b/chrome/browser/android/chrome_startup_flags.cc
 @@ -22,4 +22,56 @@ void SetChromeSpecificCommandLineFlags() {
@@ -41,7 +41,6 @@ index 85b79db6a5..154315719e 100644
 +  append_flag("enable-low-end-device-mode");
 +  append_flag("disable-component-update");
 +  append_flag("disable-sync");
-+  append_flag("disable-background-networking");
 +  append_flag("disable-field-trial-config");
 +  append_flag("disable-domain-reliability");
 +  append_flag("disable-crash-reporter");
@@ -53,10 +52,11 @@ index 85b79db6a5..154315719e 100644
 +  append_val("gpu-rasterization-msaa-sample-count", "0");
 +  append_val("gpu-program-cache-size-kb", "1024");
 +  append_val("force-gpu-mem-available-mb", "24");
-+  append_val("disk-cache-size", "16777216");
++  append_val("disk-cache-size", "33554432");
 +  append_val("media-cache-size", "8388608");
 +  append_val("js-flags",
-+             "--optimize-for-size --max-old-space-size=80 --max-semi-space-size=2");
++             "--max-old-space-size=96 --max-semi-space-size=4 "
++             "--concurrent-sparkplug --concurrent-recompilation");
 +
 +  const std::string disabled =
 +      "BackForwardCache,SpareRendererForSitePerProcess,Prerender2,"

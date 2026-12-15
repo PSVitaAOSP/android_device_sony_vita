@@ -46,8 +46,9 @@ static const CodecProfileLevel kProfileLevels[] = {
 
 static const uint32_t kNumInputBuffers = 4;
 static const uint32_t kInputBufferSize = 1024 * 1024;
-// the units keep their own references: graphic buffers (CDRAM) two, byte buffers four
-static const uint32_t kNumGraphicBuffers = 2;
+// the units keep their own references: graphic buffers (CDRAM) three for ping-pong headroom,
+// byte buffers four
+static const uint32_t kNumGraphicBuffers = 3;
 static const uint32_t kNumOutputBuffers = 4;
 static const uint32_t kNumDriverOutput = 4;      // V4L2 OUTPUT buffers
 static const uint32_t kNumByteCapture = 3;       // V4L2 CAPTURE buffers for byte buffers (CMA)
