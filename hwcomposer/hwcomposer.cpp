@@ -59,7 +59,7 @@
 #include <drm/drm_fourcc.h>
 #include <drm/drm_mode.h>
 
-#include <list>
+#include <algorithm>
 #include <unordered_map>
 #include <vector>
 
@@ -77,24 +77,6 @@
 #define VITA_DRM_BLEND_COVERAGE   1
 #define VITA_DRM_BLEND_PIXEL_NONE 2
 
-/*
- * sw_sync's kernel ABI (drivers/dma-buf/sw_sync.c; bionic has no uapi header
- * for it). The timeline is an open of the debugfs file, one per process;
- * init.vita.rc gives the composer write access. A fence at value N signals
- * once the timeline has been incremented to N.
- */
-#define SW_SYNC_PATH "/sys/kernel/debug/sync/sw_sync"
-
-struct sw_sync_create_fence_data {
-    uint32_t value;
-    char name[32];
-    int32_t fence;
-};
-
-#define SW_SYNC_IOC_MAGIC 'W'
-#define SW_SYNC_IOC_CREATE_FENCE _IOWR(SW_SYNC_IOC_MAGIC, 0, struct sw_sync_create_fence_data)
-#define SW_SYNC_IOC_INC _IOW(SW_SYNC_IOC_MAGIC, 1, uint32_t)
-
 struct vita_kms_buffer {
     uint32_t handle, fb_id, pitch;
     uint64_t size;
@@ -107,11 +89,19 @@ struct vita_fb_pair {
     uint64_t last_used = 0;     /* fb_seq of last reference for LRU/idle eviction */
 };
 
+struct vita_plane_a {
+    uint32_t src_w, src_h;
+    int32_t crtc_x, crtc_y;
+    uint32_t crtc_w, crtc_h;
+};
+
 struct vita_plane_b {
     const struct vita_handle *vh;
     uint32_t fb_id;
     int acquire_fence;
     uint64_t blend_mode;
+    uint16_t alpha;
+    uint32_t src_w, src_h;
     int32_t crtc_x, crtc_y;
     uint32_t crtc_w, crtc_h;
 };
@@ -130,10 +120,12 @@ struct vita_kms {
     uint32_t front_fb;          /* the framebuffer on Plane A, or queued to be */
     uint32_t plane2_fb;         /* the framebuffer on Plane B, or 0 when blank */
     uint32_t plane_id;          /* the CRTC's primary plane (IFTU Plane A) */
-    uint32_t prop_fb_id, prop_src_w, prop_src_h, prop_in_fence, prop_out_fence;
+    uint32_t prop_fb_id, prop_src_x, prop_src_y, prop_src_w, prop_src_h;
+    uint32_t prop_crtc_x, prop_crtc_y, prop_crtc_w, prop_crtc_h;
+    uint32_t prop_in_fence, prop_out_fence;
     uint32_t plane2_id;         /* optional overlay plane (IFTU Plane B), or 0 */
     uint32_t p2_fb, p2_crtc_id, p2_src_x, p2_src_y, p2_src_w, p2_src_h;
-    uint32_t p2_crtc_x, p2_crtc_y, p2_crtc_w, p2_crtc_h, p2_in_fence, p2_blend;
+    uint32_t p2_crtc_x, p2_crtc_y, p2_crtc_w, p2_crtc_h, p2_in_fence, p2_blend, p2_alpha;
     int last_present;           /* the last commit's out fence, or -1 */
     bool crtc_on;
 };
@@ -151,16 +143,11 @@ struct vita_layer {
     float plane_alpha = 1.0f;
     int32_t dataspace = HAL_DATASPACE_UNKNOWN;
     uint32_t z_order = 0;
+    hwc_color_t color = {0, 0, 0, 0};
     std::vector<hwc_rect_t> visible;   /* copied: SF's rects live only during the call */
     /* SF sets the visible region only for layers it composes this frame: a layer
      * hidden since keeps its old rects, so validate counts updated layers only */
     bool updated = false;
-};
-
-/* A release fence waiting for the commit that takes its buffer off the screen */
-struct vita_release_wait {
-    int out_fence;              /* the next commit's out fence, or -1 to signal at once */
-    uint32_t pt;                /* the sw_sync point to signal */
 };
 
 struct vita_hwc_context {
@@ -176,7 +163,6 @@ struct vita_hwc_context {
     pthread_t vsync_thread;
     pthread_mutex_t lock;
     pthread_cond_t cond;
-    pthread_cond_t release_cond;
     bool vsync_enabled;
     bool blanked;
     bool quit;
@@ -201,21 +187,11 @@ struct vita_hwc_context {
     const struct vita_handle *validated_vh2;
     uint32_t validated_fb2;
 
-    /* DEVICE composition: the release fences of the frame on screen (1 or 2 layers),
-     * created at validate on one timeline point, handed out at present, paired with
-     * the next commit */
-    int sw_timeline;
-    uint32_t sw_pt;
-    uint32_t signaled_pt;
-    int pending_release[2];     /* created at validate, not yet presented */
-    int n_pending;
-    uint32_t pending_pt;
-    int device_release[2];      /* handed out for the last DEVICE frame, or -1 */
+    /* HWC2 release fences for the prior frame's DEVICE layers: dup(out_fence) of
+     * the commit that replaced them on screen (hwcomposer2.h: getReleaseFences). */
+    int device_release[2];
     int n_device;
-    uint32_t device_pt;
     hwc2_layer_t device_layer[2];
-    std::list<vita_release_wait> release_waits;   /* under lock, in point order */
-    pthread_t release_thread;
 };
 
 /* ---- KMS ---- */
@@ -350,8 +326,14 @@ static int kms_init_atomic(struct vita_kms *kms, int crtc_index)
         }
     }
     kms->prop_fb_id = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "FB_ID");
+    kms->prop_src_x = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "SRC_X");
+    kms->prop_src_y = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "SRC_Y");
     kms->prop_src_w = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "SRC_W");
     kms->prop_src_h = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "SRC_H");
+    kms->prop_crtc_x = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "CRTC_X");
+    kms->prop_crtc_y = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "CRTC_Y");
+    kms->prop_crtc_w = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "CRTC_W");
+    kms->prop_crtc_h = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "CRTC_H");
     kms->prop_in_fence = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE,
                                      "IN_FENCE_FD");
     kms->prop_out_fence = kms_prop_id(kms->fd, kms->crtc_id, DRM_MODE_OBJECT_CRTC,
@@ -378,6 +360,7 @@ static int kms_init_atomic(struct vita_kms *kms, int crtc_index)
                                        "IN_FENCE_FD");
         kms->p2_blend = kms_prop_id(kms->fd, kms->plane2_id, DRM_MODE_OBJECT_PLANE,
                                     "pixel blend mode");
+        kms->p2_alpha = kms_prop_id(kms->fd, kms->plane2_id, DRM_MODE_OBJECT_PLANE, "alpha");
         if (!kms->p2_fb || !kms->p2_crtc_id || !kms->p2_src_x || !kms->p2_src_y ||
             !kms->p2_src_w || !kms->p2_src_h || !kms->p2_crtc_x || !kms->p2_crtc_y ||
             !kms->p2_crtc_w || !kms->p2_crtc_h || !kms->p2_in_fence) {
@@ -612,7 +595,7 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
     prime.fd = vh->fd;
     ret = kms_ioctl(kms->fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime);
     if (ret) {
-        ALOGE("KMS: cannot import the scanout buffer (not in CDRAM?): %s", strerror(-ret));
+        ALOGV("KMS: cannot import the scanout buffer (not in CDRAM?): %s", strerror(-ret));
         return 0;
     }
     auto cached = kms->fbs.find(prime.handle);
@@ -643,10 +626,14 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
         fb.offsets[1] = cb_off;
         fb.offsets[2] = cr_off;
     } else {
-        /* R,G,B,A in memory: XBGR8888 (Plane A) or ABGR8888 (Plane B with alpha) */
-        fb.width = ctx->width;
-        fb.height = ctx->height;
-        fb.pixel_format = alpha ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888;
+        /* R,G,B,A in memory: XBGR8888/ABGR8888 (RGBA/RGBX) or XRGB8888/ARGB8888 (BGRA) */
+        bool bgra = (vh->format == HAL_PIXEL_FORMAT_BGRA_8888);
+        fb.width = vh->width;
+        fb.height = vh->height;
+        if (bgra)
+            fb.pixel_format = alpha ? DRM_FORMAT_ARGB8888 : DRM_FORMAT_XRGB8888;
+        else
+            fb.pixel_format = alpha ? DRM_FORMAT_ABGR8888 : DRM_FORMAT_XBGR8888;
         fb.handles[0] = prime.handle;
         fb.pitches[0] = vh->stride * 4;
     }
@@ -699,7 +686,8 @@ static void kms_destroy_boot_buffers(struct vita_kms *kms)
  * signalled when the frame is on screen, or -1 if nothing was committed.
  */
 static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *vh,
-                       int acquire_fence, const struct vita_plane_b *plane_b = nullptr)
+                       int acquire_fence, const struct vita_plane_a *plane_a = nullptr,
+                       const struct vita_plane_b *plane_b = nullptr)
 {
     struct vita_kms *kms = &ctx->kms;
     struct drm_mode_atomic atomic = {};
@@ -711,8 +699,8 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
     ctx->validated_fb2 = 0;
     uint32_t objs[3];
     uint32_t count_props[3];
-    uint32_t props[24];
-    uint64_t values[24];
+    uint32_t props[32];
+    uint64_t values[32];
     int32_t out_fence = -1;
     unsigned int nobjs = 0, n = 0;
     int ret;
@@ -723,13 +711,37 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
         kms_destroy_boot_buffers(kms);
 
     /* Object 0: Primary plane (Plane A) */
+    uint32_t a_sw = (plane_a && plane_a->src_w) ? plane_a->src_w : (uint32_t)vh->width;
+    uint32_t a_sh = (plane_a && plane_a->src_h) ? plane_a->src_h : (uint32_t)vh->height;
+    int32_t a_cx = plane_a ? plane_a->crtc_x : 0;
+    int32_t a_cy = plane_a ? plane_a->crtc_y : 0;
+    uint32_t a_cw = (plane_a && plane_a->crtc_w) ? plane_a->crtc_w : ctx->width;
+    uint32_t a_ch = (plane_a && plane_a->crtc_h) ? plane_a->crtc_h : ctx->height;
     unsigned int p0_start = n;
     props[n] = kms->prop_fb_id;
     values[n++] = fb_id;
+    if (kms->prop_src_x) {
+        props[n] = kms->prop_src_x;
+        values[n++] = 0;
+    }
+    if (kms->prop_src_y) {
+        props[n] = kms->prop_src_y;
+        values[n++] = 0;
+    }
     props[n] = kms->prop_src_w;
-    values[n++] = (uint64_t)vh->width << 16;
+    values[n++] = (uint64_t)a_sw << 16;
     props[n] = kms->prop_src_h;
-    values[n++] = (uint64_t)vh->height << 16;
+    values[n++] = (uint64_t)a_sh << 16;
+    if (kms->prop_crtc_x && kms->prop_crtc_y && kms->prop_crtc_w && kms->prop_crtc_h) {
+        props[n] = kms->prop_crtc_x;
+        values[n++] = (uint64_t)a_cx;
+        props[n] = kms->prop_crtc_y;
+        values[n++] = (uint64_t)a_cy;
+        props[n] = kms->prop_crtc_w;
+        values[n++] = (uint64_t)a_cw;
+        props[n] = kms->prop_crtc_h;
+        values[n++] = (uint64_t)a_ch;
+    }
     if (acquire_fence >= 0) {
         props[n] = kms->prop_in_fence;
         values[n++] = (uint64_t)acquire_fence;
@@ -740,6 +752,8 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
     /* Optional Object 1: Overlay plane (Plane B) when active or blanking */
     bool active_b = kms->plane2_id && plane_b && plane_b->fb_id;
     if (active_b) {
+        uint32_t b_sw = plane_b->src_w ? plane_b->src_w : (uint32_t)plane_b->vh->width;
+        uint32_t b_sh = plane_b->src_h ? plane_b->src_h : (uint32_t)plane_b->vh->height;
         unsigned int p1_start = n;
         props[n] = kms->p2_fb;
         values[n++] = plane_b->fb_id;
@@ -750,9 +764,9 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
         props[n] = kms->p2_src_y;
         values[n++] = 0;
         props[n] = kms->p2_src_w;
-        values[n++] = (uint64_t)plane_b->vh->width << 16;
+        values[n++] = (uint64_t)b_sw << 16;
         props[n] = kms->p2_src_h;
-        values[n++] = (uint64_t)plane_b->vh->height << 16;
+        values[n++] = (uint64_t)b_sh << 16;
         props[n] = kms->p2_crtc_x;
         values[n++] = (uint64_t)plane_b->crtc_x;
         props[n] = kms->p2_crtc_y;
@@ -764,6 +778,10 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
         if (kms->p2_blend) {
             props[n] = kms->p2_blend;
             values[n++] = plane_b->blend_mode;
+        }
+        if (kms->p2_alpha) {
+            props[n] = kms->p2_alpha;
+            values[n++] = (uint64_t)plane_b->alpha;
         }
         if (plane_b->acquire_fence >= 0) {
             props[n] = kms->p2_in_fence;
@@ -807,105 +825,15 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
     return out_fence;
 }
 
-/* ---- DEVICE composition's release fences ---- */
-
-/* A fence at the next point of the release timeline, or -1 */
-static int release_fence_create(struct vita_hwc_context *ctx, uint32_t pt)
+static void clear_device_releases(struct vita_hwc_context *ctx)
 {
-    struct sw_sync_create_fence_data data = {};
-
-    data.value = pt;
-    snprintf(data.name, sizeof(data.name), "vita-release-%u", pt);
-    if (kms_ioctl(ctx->sw_timeline, SW_SYNC_IOC_CREATE_FENCE, &data))
-        return -1;
-    return data.fence;
-}
-
-static void release_signal(struct vita_hwc_context *ctx, uint32_t pt)
-{
-    uint32_t delta = pt - ctx->signaled_pt;
-
-    if (delta) {
-        kms_ioctl(ctx->sw_timeline, SW_SYNC_IOC_INC, &delta);
-        ctx->signaled_pt = pt;
-    }
-}
-
-/*
- * Signals each DEVICE frame's release fence once the commit after it has
- * reached the screen: its out fence fires when that commit's frame latches,
- * which takes the DEVICE frame's buffer off the screen. A wait with no fence
- * (the head went off) signals at once.
- */
-static void *release_loop(void *arg)
-{
-    struct vita_hwc_context *ctx = (struct vita_hwc_context *)arg;
-
-    setpriority(PRIO_PROCESS, 0, -8);
-    for (;;) {
-        struct vita_release_wait w;
-
-        pthread_mutex_lock(&ctx->lock);
-        while (!ctx->quit && ctx->release_waits.empty())
-            pthread_cond_wait(&ctx->release_cond, &ctx->lock);
-        if (ctx->quit) {
-            pthread_mutex_unlock(&ctx->lock);
-            break;
-        }
-        w = ctx->release_waits.front();
-        ctx->release_waits.pop_front();
-        pthread_mutex_unlock(&ctx->lock);
-
-        if (w.out_fence >= 0) {
-            if (sync_wait(w.out_fence, 500))
-                ALOGE("release: the next frame is not on screen after 500 ms");
-            close(w.out_fence);
-        }
-        release_signal(ctx, w.pt);
-    }
-    return NULL;
-}
-
-/* Queue the last DEVICE frame's release behind this commit's out fence */
-static void release_pair(struct vita_hwc_context *ctx, int out_fence)
-{
-    pthread_mutex_lock(&ctx->lock);
-    if (ctx->n_device > 0) {
-        ctx->release_waits.push_back({dup(out_fence), ctx->device_pt});
-        for (int i = 0; i < ctx->n_device; i++) {
-            if (ctx->device_release[i] >= 0) {
-                close(ctx->device_release[i]);
-                ctx->device_release[i] = -1;
-            }
-        }
-        ctx->n_device = 0;
-        pthread_cond_signal(&ctx->release_cond);
-    }
-    pthread_mutex_unlock(&ctx->lock);
-}
-
-/* The head is off (or going off): nothing is scanned out, release everything */
-static void release_all(struct vita_hwc_context *ctx)
-{
-    pthread_mutex_lock(&ctx->lock);
-    for (auto &w : ctx->release_waits) {
-        if (w.out_fence >= 0) {
-            close(w.out_fence);
-            w.out_fence = -1;
+    for (int i = 0; i < 2; i++) {
+        if (ctx->device_release[i] >= 0) {
+            close(ctx->device_release[i]);
+            ctx->device_release[i] = -1;
         }
     }
-    if (ctx->n_device > 0) {
-        ctx->release_waits.push_back({-1, ctx->device_pt});
-        for (int i = 0; i < ctx->n_device; i++) {
-            if (ctx->device_release[i] >= 0) {
-                close(ctx->device_release[i]);
-                ctx->device_release[i] = -1;
-            }
-        }
-        ctx->n_device = 0;
-    }
-    pthread_cond_signal(&ctx->release_cond);
-    pthread_mutex_unlock(&ctx->lock);
+    ctx->n_device = 0;
 }
 
 /* ---- HWC2 ---- */
@@ -1033,7 +961,7 @@ static void hwc2_dump(hwc2_device_t *dev, uint32_t *outSize, char *outBuffer)
                        "device composition %s\n",
                        ctx->width, ctx->height, ctx->layers.size(), ctx->blanked ? "off" : "on",
                        ctx->vsync_enabled ? "on" : "off",
-                       ctx->sw_timeline >= 0 ? "available" : "unavailable (no sw_sync)");
+                       ctx->device_bypass ? "available" : "disabled");
 
     if (!outBuffer) {
         *outSize = (uint32_t)len;
@@ -1123,6 +1051,15 @@ static int32_t hwc2_get_changed_composition_types(hwc2_device_t *dev, hwc2_displ
     return HWC2_ERROR_NONE;
 }
 
+static bool dataspace_srgb_ok(int32_t ds)
+{
+    return ds == HAL_DATASPACE_UNKNOWN ||
+           ds == HAL_DATASPACE_SRGB ||
+           ds == HAL_DATASPACE_SRGB_LINEAR ||
+           ds == HAL_DATASPACE_V0_SRGB ||
+           ds == HAL_DATASPACE_V0_SRGB_LINEAR;
+}
+
 static int32_t hwc2_get_client_target_support(hwc2_device_t *dev, hwc2_display_t display,
                                               uint32_t width, uint32_t height, int32_t format,
                                               int32_t dataspace)
@@ -1131,7 +1068,7 @@ static int32_t hwc2_get_client_target_support(hwc2_device_t *dev, hwc2_display_t
 
     CHECK_DISPLAY(display);
     if (width == ctx->width && height == ctx->height && format == HAL_PIXEL_FORMAT_RGBA_8888 &&
-        (dataspace == HAL_DATASPACE_UNKNOWN || dataspace == HAL_DATASPACE_SRGB))
+        dataspace_srgb_ok(dataspace))
         return HWC2_ERROR_NONE;
     return HWC2_ERROR_UNSUPPORTED;
 }
@@ -1337,17 +1274,38 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
         if (!vh) {
             ALOGE("the scanout buffer is not a gralloc.vita buffer");
         } else {
+            struct vita_plane_a pa = {};
+            const struct vita_plane_a *pa_ptr = nullptr;
+            if (n_dev >= 1 && devs[0]) {
+                pa.src_w = (uint32_t)devs[0]->source_crop.right;
+                pa.src_h = (uint32_t)devs[0]->source_crop.bottom;
+                pa.crtc_x = devs[0]->display_frame.left;
+                pa.crtc_y = devs[0]->display_frame.top;
+                pa.crtc_w = (uint32_t)(devs[0]->display_frame.right -
+                                       devs[0]->display_frame.left);
+                pa.crtc_h = (uint32_t)(devs[0]->display_frame.bottom -
+                                       devs[0]->display_frame.top);
+                pa_ptr = &pa;
+            }
             if (buf2) {
                 const struct vita_handle *vh2 = vita_handle(buf2);
                 if (vh2) {
+                    bool need_alpha2 = (vh2->format != HAL_PIXEL_FORMAT_RGBX_8888);
                     uint32_t fb2 = (ctx->validated_vh2 == vh2 && ctx->validated_fb2) ?
-                                   ctx->validated_fb2 : kms_buffer_fb(ctx, vh2, true);
+                                   ctx->validated_fb2 : kms_buffer_fb(ctx, vh2, need_alpha2);
                     if (fb2) {
                         pb.vh = vh2;
                         pb.fb_id = fb2;
                         pb.acquire_fence = fence2;
                         pb.blend_mode = blend2;
+                        pb.alpha = 0xffff;
                         if (n_dev == 2 && devs[1]) {
+                            float a = devs[1]->plane_alpha;
+                            if (a < 0.0f) a = 0.0f;
+                            if (a > 1.0f) a = 1.0f;
+                            pb.alpha = (uint16_t)(a * 65535.0f + 0.5f);
+                            pb.src_w = (uint32_t)devs[1]->source_crop.right;
+                            pb.src_h = (uint32_t)devs[1]->source_crop.bottom;
                             pb.crtc_x = devs[1]->display_frame.left;
                             pb.crtc_y = devs[1]->display_frame.top;
                             pb.crtc_w = (uint32_t)(devs[1]->display_frame.right -
@@ -1355,6 +1313,8 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
                             pb.crtc_h = (uint32_t)(devs[1]->display_frame.bottom -
                                                    devs[1]->display_frame.top);
                         } else {
+                            pb.src_w = ctx->width;
+                            pb.src_h = ctx->height;
                             pb.crtc_x = 0;
                             pb.crtc_y = 0;
                             pb.crtc_w = ctx->width;
@@ -1364,26 +1324,22 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
                     }
                 }
             }
-            int out = kms_present(ctx, vh, fence, pb_ptr);
+            clear_device_releases(ctx);
+            int out = kms_present(ctx, vh, fence, pa_ptr, pb_ptr);
 
             if (out >= 0) {
                 *outPresentFence = out;
-                /* this commit takes the last DEVICE frame's buffers off the
-                 * screen once it latches */
-                release_pair(ctx, out);
-                if (n_dev > 0 && ctx->n_pending == n_dev) {
-                    for (int i = 0; i < n_dev; i++) {
-                        ctx->device_release[i] = ctx->pending_release[i];
-                        ctx->device_layer[i] = dev_layers[i];
-                        ctx->pending_release[i] = -1;
-                    }
-                    ctx->n_device = n_dev;
-                    ctx->device_pt = ctx->pending_pt;
-                    ctx->sw_pt = ctx->pending_pt;
-                    ctx->n_pending = 0;
+                /* HWC2 getReleaseFences: signals when this commit latches and
+                 * takes the prior frame's DEVICE buffers off the display. */
+                for (int i = 0; i < n_dev; i++) {
+                    ctx->device_release[i] = dup(out);
+                    ctx->device_layer[i] = dev_layers[i];
                 }
+                ctx->n_device = n_dev;
             }
         }
+    } else {
+        clear_device_releases(ctx);
     }
     if (fence >= 0)
         close(fence);
@@ -1396,14 +1352,6 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
             l.second.acquire_fence = -1;
         }
     }
-    for (int i = 0; i < 2; i++) {
-        if (ctx->pending_release[i] >= 0) {
-            /* the frame did not present: the fence validate made is unused */
-            close(ctx->pending_release[i]);
-            ctx->pending_release[i] = -1;
-        }
-    }
-    ctx->n_pending = 0;
     /* the next frame's setPerFrameData marks the layers it composes again */
     for (auto &l : ctx->layers)
         l.second.updated = false;
@@ -1483,15 +1431,7 @@ static int32_t hwc2_set_power_mode(hwc2_device_t *dev, hwc2_display_t display, i
     if (blank) {
         int ret = ctx->kms.crtc_on ? kms_set_crtc(&ctx->kms, false) : 0;
 
-        /* nothing is scanned out any more: release the DEVICE buffers */
-        release_all(ctx);
-        for (int i = 0; i < 2; i++) {
-            if (ctx->pending_release[i] >= 0) {
-                close(ctx->pending_release[i]);
-                ctx->pending_release[i] = -1;
-            }
-        }
-        ctx->n_pending = 0;
+        clear_device_releases(ctx);
         return ret ? HWC2_ERROR_NO_RESOURCES : HWC2_ERROR_NONE;
     }
     if (ctx->kms.crtc_on)
@@ -1513,10 +1453,8 @@ static int32_t hwc2_set_vsync_enabled(hwc2_device_t *dev, hwc2_display_t display
     return HWC2_ERROR_NONE;
 }
 
-/* The layer's visible region is the whole screen: its rects (disjoint, from
- * SurfaceFlinger) bound it and fill it */
-static bool visible_covers_screen(const struct vita_hwc_context *ctx,
-                                  const struct vita_layer *l)
+/* The layer's visible region covers its display_frame (unclipped by anything else) */
+static bool visible_covers_rect(const struct vita_layer *l, const hwc_rect_t &rect)
 {
     int32_t left = INT32_MAX, top = INT32_MAX, right = INT32_MIN, bottom = INT32_MIN;
     int64_t area = 0;
@@ -1528,45 +1466,75 @@ static bool visible_covers_screen(const struct vita_hwc_context *ctx,
         if (r.bottom > bottom) bottom = r.bottom;
         area += (int64_t)(r.right - r.left) * (r.bottom - r.top);
     }
-    return left == 0 && top == 0 && right == (int32_t)ctx->width &&
-           bottom == (int32_t)ctx->height && area == (int64_t)ctx->width * ctx->height;
+    return left == rect.left && top == rect.top &&
+           right == rect.right && bottom == rect.bottom &&
+           area == (int64_t)(rect.right - rect.left) * (rect.bottom - rect.top);
+}
+
+static bool is_black_solid(const struct vita_layer *l)
+{
+    return l->requested == HWC2_COMPOSITION_SOLID_COLOR &&
+           l->color.r == 0 && l->color.g == 0 && l->color.b == 0;
+}
+
+/* Extract integer (0, 0, sw, sh) source crop within [vh->width, vh->height] */
+static bool layer_source_crop_ok(const struct vita_layer *layer, const struct vita_handle *vh,
+                                 int32_t *out_sw, int32_t *out_sh)
+{
+    if (layer->source_crop.left != 0.0f || layer->source_crop.top != 0.0f)
+        return false;
+    int32_t sw = (int32_t)layer->source_crop.right;
+    int32_t sh = (int32_t)layer->source_crop.bottom;
+    if ((float)sw != layer->source_crop.right || (float)sh != layer->source_crop.bottom ||
+        sw <= 0 || sh <= 0 || sw > vh->width || sh > vh->height)
+        return false;
+    *out_sw = sw;
+    *out_sh = sh;
+    return true;
 }
 
 /*
- * One visible layer the composer asked to be DEVICE, covering the screen
- * opaque, untransformed, in RGB8888 at the screen's size: scan its buffer out
- * directly and skip SurfaceFlinger's GLES pass. Anything else (YUV video,
- * scaling, several layers) stays client composition.
+ * Bottom layer for IFTU primary Plane A: full-screen or letterboxed over black,
+ * RGB (RGBA/RGBX/BGRA, 1/4x..4x scaled) or YUV420 (cropped/scaled), with NONE
+ * or PREMULTIPLIED blend (premultiplied over black is bit-exact: src + (1-a)*0 = src).
  */
 static bool plane_a_layer_ok(struct vita_hwc_context *ctx, const struct vita_layer *layer,
                              const struct vita_handle **out_vh)
 {
     if (!layer->buffer || layer->requested != HWC2_COMPOSITION_DEVICE ||
-        layer->blend != HWC2_BLEND_MODE_NONE || layer->plane_alpha != 1.0f ||
-        layer->transform != 0 ||
-        layer->display_frame.left != 0 || layer->display_frame.top != 0 ||
-        layer->display_frame.right != (int32_t)ctx->width ||
-        layer->display_frame.bottom != (int32_t)ctx->height)
+        (layer->blend != HWC2_BLEND_MODE_NONE &&
+         layer->blend != HWC2_BLEND_MODE_PREMULTIPLIED) ||
+        layer->plane_alpha != 1.0f || layer->transform != 0 ||
+        layer->display_frame.left < 0 || layer->display_frame.top < 0 ||
+        layer->display_frame.right > (int32_t)ctx->width ||
+        layer->display_frame.bottom > (int32_t)ctx->height)
+        return false;
+
+    const int32_t dw = layer->display_frame.right - layer->display_frame.left;
+    const int32_t dh = layer->display_frame.bottom - layer->display_frame.top;
+    if (dw < 16 || dh < 8)
         return false;
 
     const struct vita_handle *vh = vita_handle(layer->buffer);
-    bool rgb_ok = vh &&
-        (vh->format == HAL_PIXEL_FORMAT_RGBA_8888 ||
-         vh->format == HAL_PIXEL_FORMAT_RGBX_8888) &&
-        (layer->dataspace == HAL_DATASPACE_UNKNOWN ||
-         layer->dataspace == HAL_DATASPACE_SRGB ||
-         layer->dataspace == HAL_DATASPACE_SRGB_LINEAR) &&
-        vh->width == (int)ctx->width && vh->height == (int)ctx->height;
-    bool yuv_ok = vh &&
-        vh->format == HAL_PIXEL_FORMAT_YCbCr_420_888 &&
-        (vh->width & 15) == 0 && (vh->height & 1) == 0 &&
-        vh->width >= 16 && vh->height >= 16 &&
-        vh->stride == ((vh->width + 31) & ~31);
+    int32_t sw = 0, sh = 0;
+    if (!vh || !layer_source_crop_ok(layer, vh, &sw, &sh))
+        return false;
+    if (dw > sw * 4 || sw > dw * 4 || dh > sh * 4 || sh > dh * 4)
+        return false;
 
-    if (!(rgb_ok || yuv_ok) ||
-        layer->source_crop.left != 0.0f || layer->source_crop.top != 0.0f ||
-        layer->source_crop.right != (float)vh->width ||
-        layer->source_crop.bottom != (float)vh->height)
+    bool rgb_ok =
+        (vh->format == HAL_PIXEL_FORMAT_RGBA_8888 ||
+         vh->format == HAL_PIXEL_FORMAT_RGBX_8888 ||
+         vh->format == HAL_PIXEL_FORMAT_BGRA_8888) &&
+        dataspace_srgb_ok(layer->dataspace) &&
+        sw >= 16 && sh >= 8 && (sw & 15) == 0 && (sh & 7) == 0 &&
+        vh->stride >= sw && ((vh->stride * 4) & 255) == 0;
+    bool yuv_ok =
+        vh->format == HAL_PIXEL_FORMAT_YCbCr_420_888 &&
+        sw >= 16 && sh >= 16 && (sw & 15) == 0 && (sh & 1) == 0 &&
+        vh->stride >= sw && (vh->stride % 32) == 0;
+
+    if (!(rgb_ok || yuv_ok))
         return false;
 
     *out_vh = vh;
@@ -1576,32 +1544,38 @@ static bool plane_a_layer_ok(struct vita_hwc_context *ctx, const struct vita_lay
 static bool plane_b_layer_ok(struct vita_hwc_context *ctx, const struct vita_layer *layer,
                              const struct vita_handle **out_vh)
 {
+    bool alpha_ok = (layer->plane_alpha == 1.0f) ||
+                    (layer->blend == HWC2_BLEND_MODE_NONE && ctx->kms.p2_alpha != 0 &&
+                     layer->plane_alpha >= 0.0f && layer->plane_alpha <= 1.0f);
     if (!layer->buffer || layer->requested != HWC2_COMPOSITION_DEVICE ||
         (layer->blend != HWC2_BLEND_MODE_NONE &&
          layer->blend != HWC2_BLEND_MODE_PREMULTIPLIED &&
          layer->blend != HWC2_BLEND_MODE_COVERAGE) ||
-        layer->plane_alpha != 1.0f || layer->transform != 0 ||
+        !alpha_ok || layer->transform != 0 ||
         layer->display_frame.left < 0 || layer->display_frame.top < 0 ||
         layer->display_frame.right > (int32_t)ctx->width ||
         layer->display_frame.bottom > (int32_t)ctx->height ||
-        (layer->dataspace != HAL_DATASPACE_UNKNOWN &&
-         layer->dataspace != HAL_DATASPACE_SRGB &&
-         layer->dataspace != HAL_DATASPACE_SRGB_LINEAR))
+        !dataspace_srgb_ok(layer->dataspace))
         return false;
 
     const int32_t dw = layer->display_frame.right - layer->display_frame.left;
     const int32_t dh = layer->display_frame.bottom - layer->display_frame.top;
     const struct vita_handle *vh = vita_handle(layer->buffer);
-    if (!vh || vh->format != HAL_PIXEL_FORMAT_RGBA_8888 ||
+    int32_t sw = 0, sh = 0;
+    if (!vh || !layer_source_crop_ok(layer, vh, &sw, &sh))
+        return false;
+
+    bool fmt_ok = (vh->format == HAL_PIXEL_FORMAT_RGBA_8888 ||
+                   vh->format == HAL_PIXEL_FORMAT_BGRA_8888 ||
+                   (vh->format == HAL_PIXEL_FORMAT_RGBX_8888 &&
+                    layer->blend == HWC2_BLEND_MODE_NONE));
+    if (!fmt_ok ||
         dw < 16 || dh < 8 ||
-        vh->width < 16 || vh->height < 8 ||
-        (vh->width & 15) != 0 || (vh->height & 7) != 0 ||
-        ((vh->stride * 4) & 255) != 0 ||
-        dw > vh->width * 4 || vh->width > dw * 4 ||
-        dh > vh->height * 4 || vh->height > dh * 4 ||
-        layer->source_crop.left != 0.0f || layer->source_crop.top != 0.0f ||
-        layer->source_crop.right != (float)vh->width ||
-        layer->source_crop.bottom != (float)vh->height)
+        sw < 16 || sh < 8 ||
+        (sw & 15) != 0 || (sh & 7) != 0 ||
+        vh->stride < sw || ((vh->stride * 4) & 255) != 0 ||
+        dw > sw * 4 || sw > dw * 4 ||
+        dh > sh * 4 || sh > dh * 4)
         return false;
 
     *out_vh = vh;
@@ -1612,98 +1586,68 @@ static int32_t hwc2_validate_display(hwc2_device_t *dev, hwc2_display_t display,
                                      uint32_t *outNumTypes, uint32_t *outNumRequests)
 {
     struct vita_hwc_context *ctx = hwc_ctx(dev);
-    struct vita_layer *vis[2] = {nullptr, nullptr};
-    int nvisible = 0;
     uint32_t changes = 0;
 
     CHECK_DISPLAY(display);
-    for (int i = 0; i < 2; i++) {
-        if (ctx->pending_release[i] >= 0) {
-            close(ctx->pending_release[i]);
-            ctx->pending_release[i] = -1;
-        }
-    }
-    ctx->n_pending = 0;
     ctx->validated_hybrid = false;
     ctx->validated_vh = nullptr;
     ctx->validated_fb = 0;
     ctx->validated_vh2 = nullptr;
     ctx->validated_fb2 = 0;
 
-    struct vita_layer *min_z_layer = nullptr;
+    std::vector<struct vita_layer *> all_vis;
     for (auto &l : ctx->layers) {
         l.second.accepted = HWC2_COMPOSITION_CLIENT;
-        if (l.second.updated && !l.second.visible.empty()) {
-            if (nvisible < 2)
-                vis[nvisible] = &l.second;
-            if (!min_z_layer || l.second.z_order < min_z_layer->z_order)
-                min_z_layer = &l.second;
-            nvisible++;
-        }
+        if (l.second.updated && !l.second.visible.empty())
+            all_vis.push_back(&l.second);
     }
-    const bool allow_bypass = !ctx->blanked && !ctx->color_transform &&
-                              ctx->sw_timeline >= 0 && ctx->device_bypass;
-    if (nvisible == 1 && allow_bypass && visible_covers_screen(ctx, vis[0])) {
+    std::sort(all_vis.begin(), all_vis.end(),
+              [](const struct vita_layer *a, const struct vita_layer *b) {
+                  return a->z_order < b->z_order;
+              });
+
+    /* Strip bottom black SOLID_COLOR layers (Plane A's background is already black) */
+    size_t first_content = 0;
+    while (first_content < all_vis.size() && is_black_solid(all_vis[first_content]))
+        first_content++;
+    const size_t ncontent = all_vis.size() - first_content;
+    bool bypass_used = false;
+
+    const bool allow_bypass = !ctx->blanked && !ctx->color_transform && ctx->device_bypass;
+    if (ncontent == 1 && allow_bypass) {
+        struct vita_layer *l0 = all_vis[first_content];
         const struct vita_handle *vh = nullptr;
-        if (plane_a_layer_ok(ctx, vis[0], &vh)) {
+        if (visible_covers_rect(l0, l0->display_frame) && plane_a_layer_ok(ctx, l0, &vh)) {
             uint32_t fb_id = kms_buffer_fb(ctx, vh, false);
             if (fb_id) {
-                uint32_t pt = ctx->sw_pt + 1;
-                int fence = release_fence_create(ctx, pt);
-
-                if (fence >= 0) {
-                    vis[0]->accepted = HWC2_COMPOSITION_DEVICE;
-                    ctx->pending_release[0] = fence;
-                    ctx->n_pending = 1;
-                    ctx->pending_pt = pt;
-                    ctx->validated_vh = vh;
-                    ctx->validated_fb = fb_id;
-                } else {
-                    ALOGE("release fence creation failed; staying with client composition");
-                }
+                l0->accepted = HWC2_COMPOSITION_DEVICE;
+                ctx->validated_vh = vh;
+                ctx->validated_fb = fb_id;
+                bypass_used = true;
             }
         }
-    } else if (nvisible >= 2 && allow_bypass && ctx->overlay_bypass && ctx->kms.plane2_id) {
+    } else if (ncontent >= 2 && allow_bypass && ctx->overlay_bypass && ctx->kms.plane2_id) {
+        struct vita_layer *bot = all_vis[first_content];
         bool done_two_layer = false;
-        if (nvisible == 2) {
-            struct vita_layer *bot = vis[0];
-            struct vita_layer *top = vis[1];
-            if (bot->z_order > top->z_order)
-                std::swap(bot, top);
-
+        if (ncontent == 2) {
+            struct vita_layer *top = all_vis[first_content + 1];
             const struct vita_handle *vh_a = nullptr, *vh_b = nullptr;
-            if (visible_covers_screen(ctx, bot) &&
-                plane_a_layer_ok(ctx, bot, &vh_a) &&
+            if (plane_a_layer_ok(ctx, bot, &vh_a) &&
+                visible_covers_rect(top, top->display_frame) &&
                 plane_b_layer_ok(ctx, top, &vh_b)) {
                 uint32_t fb_a = kms_buffer_fb(ctx, vh_a, false);
                 if (fb_a) {
                     ctx->validated_vh = vh_a;
                     ctx->validated_fb = fb_a;
-                    uint32_t fb_b = kms_buffer_fb(ctx, vh_b, true);
+                    bool need_alpha_b = (vh_b->format != HAL_PIXEL_FORMAT_RGBX_8888);
+                    uint32_t fb_b = kms_buffer_fb(ctx, vh_b, need_alpha_b);
                     if (fb_b) {
-                        uint32_t pt = ctx->sw_pt + 1;
-                        int f0 = release_fence_create(ctx, pt);
-                        int f1 = f0 >= 0 ? release_fence_create(ctx, pt) : -1;
-
-                        if (f0 >= 0 && f1 >= 0) {
-                            bot->accepted = HWC2_COMPOSITION_DEVICE;
-                            top->accepted = HWC2_COMPOSITION_DEVICE;
-                            ctx->pending_release[0] = f0;
-                            ctx->pending_release[1] = f1;
-                            ctx->n_pending = 2;
-                            ctx->pending_pt = pt;
-                            ctx->validated_vh2 = vh_b;
-                            ctx->validated_fb2 = fb_b;
-                            done_two_layer = true;
-                        } else {
-                            if (f0 >= 0)
-                                close(f0);
-                            if (f1 >= 0)
-                                close(f1);
-                            ctx->validated_vh = nullptr;
-                            ctx->validated_fb = 0;
-                            ALOGE("2-layer release fence creation failed; staying with client composition");
-                        }
+                        bot->accepted = HWC2_COMPOSITION_DEVICE;
+                        top->accepted = HWC2_COMPOSITION_DEVICE;
+                        ctx->validated_vh2 = vh_b;
+                        ctx->validated_fb2 = fb_b;
+                        done_two_layer = true;
+                        bypass_used = true;
                     } else {
                         ctx->validated_vh = nullptr;
                         ctx->validated_fb = 0;
@@ -1712,32 +1656,28 @@ static int32_t hwc2_validate_display(hwc2_device_t *dev, hwc2_display_t display,
             }
         }
         /*
-         * Hybrid Plane A + Plane B client compositing: scan the full-screen opaque
-         * bottom layer directly on Plane A and let SurfaceFlinger compose only the
-         * top overlays (StatusBar, NavBar, toasts) into client_target on Plane B
+         * Hybrid Plane A + Plane B client compositing: scan the bottom layer
+         * directly on Plane A and let SurfaceFlinger compose only the top
+         * overlays (StatusBar, NavBar, toasts) into client_target on Plane B
          * with premultiplied per-pixel alpha.
          */
-        if (!done_two_layer && ctx->hybrid_client && min_z_layer) {
+        if (!done_two_layer && ctx->hybrid_client) {
             const struct vita_handle *vh_a = nullptr;
-            if (plane_a_layer_ok(ctx, min_z_layer, &vh_a)) {
+            if (plane_a_layer_ok(ctx, bot, &vh_a)) {
                 uint32_t fb_a = kms_buffer_fb(ctx, vh_a, false);
                 if (fb_a) {
-                    uint32_t pt = ctx->sw_pt + 1;
-                    int f0 = release_fence_create(ctx, pt);
-                    if (f0 >= 0) {
-                        min_z_layer->accepted = HWC2_COMPOSITION_DEVICE;
-                        ctx->pending_release[0] = f0;
-                        ctx->n_pending = 1;
-                        ctx->pending_pt = pt;
-                        ctx->validated_vh = vh_a;
-                        ctx->validated_fb = fb_a;
-                        ctx->validated_hybrid = true;
-                    } else {
-                        ALOGE("hybrid release fence creation failed; staying with client composition");
-                    }
+                    bot->accepted = HWC2_COMPOSITION_DEVICE;
+                    ctx->validated_vh = vh_a;
+                    ctx->validated_fb = fb_a;
+                    ctx->validated_hybrid = true;
+                    bypass_used = true;
                 }
             }
         }
+    }
+    if (bypass_used) {
+        for (size_t i = 0; i < first_content; i++)
+            all_vis[i]->accepted = HWC2_COMPOSITION_SOLID_COLOR;
     }
     for (const auto &l : ctx->layers)
         if (l.second.updated && l.second.accepted != l.second.requested)
@@ -1800,7 +1740,6 @@ static int32_t hwc2_set_layer_composition_type(hwc2_device_t *dev, hwc2_display_
     }
 
 LAYER_SETTER(hwc2_set_layer_surface_damage, hwc_region_t)
-LAYER_SETTER(hwc2_set_layer_color, hwc_color_t)
 
 /* The state the DEVICE fast path decides on */
 #define LAYER_STATE_SETTER(fn, arg, field) \
@@ -1815,6 +1754,7 @@ LAYER_SETTER(hwc2_set_layer_color, hwc_color_t)
     }
 
 LAYER_STATE_SETTER(hwc2_set_layer_blend_mode, int32_t, blend)
+LAYER_STATE_SETTER(hwc2_set_layer_color, hwc_color_t, color)
 LAYER_STATE_SETTER(hwc2_set_layer_dataspace, int32_t, dataspace)
 LAYER_STATE_SETTER(hwc2_set_layer_display_frame, hwc_rect_t, display_frame)
 LAYER_STATE_SETTER(hwc2_set_layer_plane_alpha, float, plane_alpha)
@@ -1900,17 +1840,7 @@ static void hwc_free(struct vita_hwc_context *ctx)
     }
     if (ctx->client_fence >= 0)
         close(ctx->client_fence);
-    for (int i = 0; i < 2; i++) {
-        if (ctx->pending_release[i] >= 0)
-            close(ctx->pending_release[i]);
-        if (ctx->device_release[i] >= 0)
-            close(ctx->device_release[i]);
-    }
-    if (ctx->sw_timeline >= 0)
-        close(ctx->sw_timeline);
-    for (auto &w : ctx->release_waits)
-        if (w.out_fence >= 0)
-            close(w.out_fence);
+    clear_device_releases(ctx);
     for (auto &l : ctx->layers)
         if (l.second.acquire_fence >= 0)
             close(l.second.acquire_fence);
@@ -1924,10 +1854,8 @@ static int hwc_device_close(struct hw_device_t *dev)
     pthread_mutex_lock(&ctx->lock);
     ctx->quit = true;
     pthread_cond_signal(&ctx->cond);
-    pthread_cond_signal(&ctx->release_cond);
     pthread_mutex_unlock(&ctx->lock);
     pthread_join(ctx->vsync_thread, NULL);
-    pthread_join(ctx->release_thread, NULL);
     hwc_free(ctx);
     return 0;
 }
@@ -1945,8 +1873,6 @@ static int hwc_device_open(const struct hw_module_t *module, const char *name,
     ctx->kms.fd = -1;
     ctx->kms.last_present = -1;
     ctx->client_fence = -1;
-    ctx->sw_timeline = -1;
-    ctx->pending_release[0] = ctx->pending_release[1] = -1;
     ctx->device_release[0] = ctx->device_release[1] = -1;
     ctx->device_bypass = property_get_bool("debug.hwc.vita.device_bypass", true);
     ctx->overlay_bypass = property_get_bool("debug.hwc.vita.overlay_bypass", true);
@@ -1967,7 +1893,6 @@ static int hwc_device_open(const struct hw_module_t *module, const char *name,
 
     pthread_mutex_init(&ctx->lock, NULL);
     pthread_cond_init(&ctx->cond, NULL);
-    pthread_cond_init(&ctx->release_cond, NULL);
 
     ctx->device.common.tag = HARDWARE_DEVICE_TAG;
     ctx->device.common.version = HWC_DEVICE_API_VERSION_2_0;
@@ -1979,25 +1904,6 @@ static int hwc_device_open(const struct hw_module_t *module, const char *name,
     err = pthread_create(&ctx->vsync_thread, NULL, vsync_loop, ctx);
     if (err) {
         ALOGE("cannot start the vsync thread: %d", err);
-        hwc_free(ctx);
-        return -err;
-    }
-
-    /* the release timeline for DEVICE composition; without it every layer
-     * stays a client layer (validate checks sw_timeline) */
-    ctx->sw_timeline = open(SW_SYNC_PATH, O_RDWR | O_CLOEXEC);
-    if (ctx->sw_timeline < 0)
-        ALOGI("sw_sync unavailable (%s): %s; client composition only", SW_SYNC_PATH,
-              strerror(errno));
-
-    err = pthread_create(&ctx->release_thread, NULL, release_loop, ctx);
-    if (err) {
-        ALOGE("cannot start the release thread: %d", err);
-        pthread_mutex_lock(&ctx->lock);
-        ctx->quit = true;
-        pthread_cond_signal(&ctx->cond);
-        pthread_mutex_unlock(&ctx->lock);
-        pthread_join(ctx->vsync_thread, NULL);
         hwc_free(ctx);
         return -err;
     }
