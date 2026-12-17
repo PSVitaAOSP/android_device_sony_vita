@@ -14,7 +14,7 @@ while read -r n rest; do
         *e0c10000*|*mmc2*|*mwifiex*)
             echo 4 > "/proc/irq/$irq/smp_affinity" 2>/dev/null
             ;;
-        *psp2sgx*|*e8400000*|*vita-dsi*|*vita-display*)
+        *psp2sgx*|*e8400000*|*vita-dsi*|*vita-display*|*vita-iftu*|*vita-vip*)
             echo 8 > "/proc/irq/$irq/smp_affinity" 2>/dev/null
             ;;
     esac

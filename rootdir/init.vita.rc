@@ -25,6 +25,8 @@ on init
     write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 497088
     # Disable ASLR (pairs cleanly with -Xnorelocate so boot.art never collides)
     write /proc/sys/kernel/randomize_va_space 0
+    # Overlap EROFS LZ4 decompression of boot.art/oat + core libs with coldboot/mount_all
+    start art_prewarm
 
     # Primary storage is emulated on /data/media (FUSE: no sdcardfs in the
     # 7.3 kernel); vold mounts ux0:data/android/sdcard (vitasdcard) as portable
@@ -107,6 +109,7 @@ on boot
     write /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
     write /proc/sys/net/ipv4/tcp_notsent_lowat 16384
     write /proc/sys/net/ipv4/tcp_mtu_probing 1
+    start irq_affinity
 
 on property:sys.boot_completed=1
     write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 220928
@@ -114,7 +117,27 @@ on property:sys.boot_completed=1
     start media
     start mediaextractor
     start mediacodec
+    start camera-provider-2-4
     start cameraserver
+
+# Pre-warm EROFS page cache for Zygote/ART on CPUs 2-3 during early init
+service art_prewarm /system/bin/init.prewarm
+    user root
+    group root
+    oneshot
+    disabled
+    priority 19
+
+# Override /vendor/etc/init/android.hardware.camera.provider@2.4-service.rc so
+# camera HAL probing waits until sys.boot_completed=1 alongside cameraserver.
+service camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provider@2.4-service
+    class hal
+    user cameraserver
+    group audio camera input drmrpc
+    ioprio rt 4
+    capabilities SYS_NICE
+    disabled
+    writepid /dev/cpuset/camera-daemon/tasks /dev/stune/top-app/tasks
 
 # Pin storage/Wi-Fi/GPU/VSYNC IRQs across CPUs 1-3 to keep CPU0 clear for UI/JS
 service irq_affinity /vendor/bin/init.vita.irq.sh
