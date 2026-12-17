@@ -196,9 +196,15 @@ static int gralloc_alloc(alloc_device_t * /*dev*/, int w, int h, int format, int
 
     struct drm_psp2sgx_bo_create create = {};
     create.size = size;
-    /* See "Placement" at the top. */
+    /* Kernel psp2sgx_ioctl_bo_create prefers CDRAM first and spills to shmem
+     * only when CDRAM is full; require CDRAM strictly only for scanout/camera/
+     * video-DMA surfaces so heavy GPU workloads don't fail with -ENOMEM. */
     create.flags = PSP2SGX_BO_HEAP_GENERAL;
-    if (drm_cdram)
+    const bool need_cdram =
+        (usage & (GRALLOC_USAGE_HW_FB | GRALLOC_USAGE_HW_CAMERA_MASK |
+                  GRALLOC_USAGE_HW_VIDEO_ENCODER)) ||
+        format == HAL_PIXEL_FORMAT_YCbCr_420_888;
+    if (drm_cdram && need_cdram)
         create.flags |= PSP2SGX_BO_CDRAM;
     if (ioctl(node, DRM_IOCTL_PSP2SGX_BO_CREATE, &create)) {
         int err = -errno;
