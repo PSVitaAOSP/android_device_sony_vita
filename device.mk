@@ -14,8 +14,8 @@ PRODUCT_PACKAGE_OVERLAYS += $(DEVICE_PATH)/overlay
 # each resource table: framework-res 16 MB resident in each app process; item 15)
 PRODUCT_LOCALES := en_US en_GB ja_JP fr_FR es_ES de_DE it_IT nl_NL pt_PT pt_BR ru_RU ko_KR \
     zh_TW zh_CN fi_FI sv_SE da_DK nb_NO pl_PL tr_TR
-PRODUCT_AAPT_CONFIG := normal
-PRODUCT_AAPT_PREF_CONFIG := hdpi
+PRODUCT_AAPT_CONFIG := normal mdpi hdpi
+PRODUCT_AAPT_PREF_CONFIG := mdpi
 
 # ---------------------------------------------------------------------------
 # Boot: init scripts, fstab, ueventd
@@ -142,6 +142,11 @@ PRODUCT_PACKAGES += \
     android.hardware.light@2.0-impl \
     lights.vita
 
+# HDMI-CEC over ADV7533 /dev/cec0 (PS TV & DevKit; passthrough, idle on handhelds)
+PRODUCT_PACKAGES += \
+    android.hardware.tv.cec@1.0-impl \
+    hdmi_cec.vita
+
 # ---------------------------------------------------------------------------
 # Features
 # ---------------------------------------------------------------------------
@@ -149,7 +154,11 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml \
     frameworks/native/data/etc/android.hardware.touchscreen.multitouch.jazzhand.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.touchscreen.multitouch.jazzhand.xml \
     frameworks/native/data/etc/android.hardware.ethernet.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.ethernet.xml \
-    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml \
+    frameworks/native/data/etc/android.hardware.hdmi.cec.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.hdmi.cec.xml
+
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.hdmi.device_type=4
 
 # ---------------------------------------------------------------------------
 # Low RAM (512 MiB): zram swap, small heaps. The 7.3 kernel has no
@@ -311,7 +320,10 @@ PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/input/Vita_Buttons.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vita_Buttons.kl \
     $(DEVICE_PATH)/input/Vita_Buttons.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vita_Buttons.idc \
     $(DEVICE_PATH)/input/Vita_Front_Touchscreen.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vita_Front_Touchscreen.idc \
-    $(DEVICE_PATH)/input/Vita_Rear_Touchpad.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vita_Rear_Touchpad.idc
+    $(DEVICE_PATH)/input/Vita_Rear_Touchpad.idc:$(TARGET_COPY_OUT_VENDOR)/usr/idc/Vita_Rear_Touchpad.idc \
+    $(DEVICE_PATH)/input/Vendor_054c_Product_05c4.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_054c_Product_05c4.kl \
+    $(DEVICE_PATH)/input/Vendor_054c_Product_09cc.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_054c_Product_09cc.kl \
+    $(DEVICE_PATH)/input/Vendor_054c_Product_0ce6.kl:$(TARGET_COPY_OUT_VENDOR)/usr/keylayout/Vendor_054c_Product_0ce6.kl
 
 # adb and MTP run over FunctionFS on the multi-connector (init.vita.usb.rc).
 # The adb defaults are set in lineage.mk, ahead of vendor/lineage's.

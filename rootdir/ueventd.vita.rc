@@ -41,5 +41,8 @@
 # vita-camera's capture nodes for the camera HAL (camera provider: cameraserver, group camera)
 /dev/video*               0660   system     camera
 
-# vita-venezia's audio decoders for libstagefrighthw (mediacodec, which is in group camera)
+# vita-venezia's audio/video codecs for libstagefrighthw (mediacodec, which is in group camera)
 /dev/vita-venezia         0660   system     camera
+
+# ADV7533 HDMI-CEC adapter for hdmi_cec.vita (PS TV & DevKit)
+/dev/cec*                 0660   system     system
