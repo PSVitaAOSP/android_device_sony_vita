@@ -156,13 +156,6 @@ static void unmap_buffer(struct vita_handle *vh)
     vh->pid = 0;
 }
 
-static int dmabuf_sync(struct vita_handle *vh, uint64_t flags)
-{
-    struct dma_buf_sync sync = { .flags = flags };
-
-    return ioctl(vh->fd, DMA_BUF_IOCTL_SYNC, &sync) ? -errno : 0;
-}
-
 static int gralloc_alloc(alloc_device_t * /*dev*/, int w, int h, int format, int usage,
                          buffer_handle_t *out, int *out_stride)
 {
@@ -288,7 +281,6 @@ static int gralloc_lock(gralloc_module_t const * /*module*/, buffer_handle_t han
                         int /*l*/, int /*t*/, int /*w*/, int /*h*/, void **vaddr)
 {
     struct vita_handle *vh = vita_handle(handle);
-    uint64_t flags = 0;
     int err;
 
     if (!vh)
@@ -297,12 +289,8 @@ static int gralloc_lock(gralloc_module_t const * /*module*/, buffer_handle_t han
     if (err)
         return err;
 
-    if (usage & (GRALLOC_USAGE_SW_READ_MASK))
-        flags |= DMA_BUF_SYNC_READ;
-    if (usage & (GRALLOC_USAGE_SW_WRITE_MASK))
-        flags |= DMA_BUF_SYNC_WRITE;
-    if (flags)
-        dmabuf_sync(vh, DMA_BUF_SYNC_START | flags);
+    /* Both CDRAM and shmem BOs are mapped write-combined and neither dmabuf_ops
+     * implements begin_cpu_access/end_cpu_access, so DMA_BUF_IOCTL_SYNC is a no-op. */
     vh->usage = usage;
 
     *vaddr = (void *)(uintptr_t)vh->map_base;
@@ -347,16 +335,12 @@ static int gralloc_lock_ycbcr(gralloc_module_t const *module, buffer_handle_t ha
 static int gralloc_unlock(gralloc_module_t const * /*module*/, buffer_handle_t handle)
 {
     struct vita_handle *vh = vita_handle(handle);
-    uint64_t flags = 0;
 
     if (!vh)
         return -EINVAL;
-    if (vh->usage & GRALLOC_USAGE_SW_READ_MASK)
-        flags |= DMA_BUF_SYNC_READ;
+    /* Drain the write-combining store buffer before GPU/display reads. */
     if (vh->usage & GRALLOC_USAGE_SW_WRITE_MASK)
-        flags |= DMA_BUF_SYNC_WRITE;
-    if (flags)
-        dmabuf_sync(vh, DMA_BUF_SYNC_END | flags);
+        __sync_synchronize();
     return 0;
 }
 

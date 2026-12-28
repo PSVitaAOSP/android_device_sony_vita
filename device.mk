@@ -309,7 +309,8 @@ PRODUCT_COPY_FILES += \
 
 PRODUCT_PROPERTY_OVERRIDES += \
     wifi.interface=mlan0 \
-    wifi.supplicant_scan_interval=120
+    wifi.supplicant_scan_interval=120 \
+    testing.mediascanner.skiplist=/storage/emulated/0/Android/data/,/storage/emulated/0/Android/obb/
 
 # ---------------------------------------------------------------------------
 # Input: Syscon buttons/sticks and the front (touch screen) and rear (pointer

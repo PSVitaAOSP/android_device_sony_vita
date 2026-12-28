@@ -48,9 +48,12 @@
 #define DEVICE_CODEC 0
 #define DEVICE_HDMI 1
 #define RATE 48000
-/* Half of SceAudio's 1024-frame buffer: 42.7 ms total, enables AudioFlinger FastMixer */
-#define PERIOD_FRAMES 512
-#define PERIOD_COUNT 4
+/* SceAudio's 1024-frame period (64 ms total across 3 periods): eliminates AudioFlinger
+ * FastMixer and halves writer wakeups and DMAC4 IRQs. Capture stays at 512x4. */
+#define OUT_PERIOD_FRAMES 1024
+#define OUT_PERIOD_COUNT 3
+#define IN_PERIOD_FRAMES 512
+#define IN_PERIOD_COUNT 4
 #define FRAME_BYTES 4
 
 /* codec.skprx's volume step 30: 0x79 (0 dB) less 3 for headphones, 2 for the speaker */
@@ -70,16 +73,16 @@
 static const struct pcm_config pcm_config_out = {
     .channels = 2,
     .rate = RATE,
-    .period_size = PERIOD_FRAMES,
-    .period_count = PERIOD_COUNT,
+    .period_size = OUT_PERIOD_FRAMES,
+    .period_count = OUT_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
 };
 
 static const struct pcm_config pcm_config_in = {
     .channels = 2,
     .rate = RATE,
-    .period_size = PERIOD_FRAMES,
-    .period_count = PERIOD_COUNT,
+    .period_size = IN_PERIOD_FRAMES,
+    .period_count = IN_PERIOD_COUNT,
     .format = PCM_FORMAT_S16_LE,
 };
 
@@ -109,7 +112,7 @@ struct vita_stream_in {
     struct pcm *pcm;         /* NULL in standby */
     struct pcm_config config;
     audio_channel_mask_t channel_mask;
-    int16_t stereo[PERIOD_FRAMES * 2];
+    int16_t stereo[IN_PERIOD_FRAMES * 2];
     uint64_t read;           /* frames since the stream opened */
     bool sco;
     int sco_fd;              /* this stream's copy of the SCO connection, -1 in standby */
@@ -260,7 +263,7 @@ static int out_set_sample_rate(struct audio_stream *stream, uint32_t rate)
 
 static size_t out_get_buffer_size(const struct audio_stream *stream)
 {
-    return (((const struct vita_stream_out *)stream)->sco ? SCO_PERIOD_FRAMES : PERIOD_FRAMES) *
+    return (((const struct vita_stream_out *)stream)->sco ? SCO_PERIOD_FRAMES : OUT_PERIOD_FRAMES) *
            FRAME_BYTES;
 }
 
@@ -453,7 +456,7 @@ static uint32_t out_get_latency(const struct audio_stream_out *stream)
 {
     /* SCO: what the send buffer holds */
     return ((const struct vita_stream_out *)stream)->sco ? SCO_SNDBUF * 2 * 1000 / (SCO_RATE * 2)
-                                                          : PERIOD_FRAMES * PERIOD_COUNT * 1000 / RATE;
+                                                          : OUT_PERIOD_FRAMES * OUT_PERIOD_COUNT * 1000 / RATE;
 }
 
 static ssize_t sco_write(struct vita_stream_out *out, const void *buffer, size_t bytes)
@@ -710,7 +713,7 @@ static size_t in_get_buffer_size(const struct audio_stream *stream)
 {
     const struct vita_stream_in *in = (const struct vita_stream_in *)stream;
 
-    return (in->sco ? SCO_PERIOD_FRAMES : PERIOD_FRAMES) * in_frame_size(in);
+    return (in->sco ? SCO_PERIOD_FRAMES : IN_PERIOD_FRAMES) * in_frame_size(in);
 }
 
 static audio_channel_mask_t in_get_channels(const struct audio_stream *stream)
@@ -849,7 +852,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t byte
         size_t done = 0;
 
         while (!ret && done < frames) {
-            size_t n = frames - done < PERIOD_FRAMES ? frames - done : PERIOD_FRAMES;
+            size_t n = frames - done < IN_PERIOD_FRAMES ? frames - done : IN_PERIOD_FRAMES;
             size_t i;
 
             ret = pcm_read(in->pcm, in->stereo, n * 4);
@@ -997,7 +1000,7 @@ static size_t adev_get_input_buffer_size(const struct audio_hw_device *dev,
 {
     if (!input_config_supported(config))
         return 0;
-    return (config->sample_rate == SCO_RATE ? SCO_PERIOD_FRAMES : PERIOD_FRAMES) *
+    return (config->sample_rate == SCO_RATE ? SCO_PERIOD_FRAMES : IN_PERIOD_FRAMES) *
            audio_channel_count_from_in_mask(config->channel_mask) * sizeof(int16_t);
 }
 

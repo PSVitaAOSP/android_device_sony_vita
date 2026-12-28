@@ -176,6 +176,8 @@ static void vita_power_hint(struct power_module *module, power_hint_t hint, void
     if (hint != POWER_HINT_INTERACTION && hint != POWER_HINT_LAUNCH)
         return;
     pthread_mutex_lock(&lock);
+    const bool was_raised = raised;
+    const uint64_t prev_end = until_ns > launch_until_ns ? until_ns : launch_until_ns;
     if (hint == POWER_HINT_LAUNCH && data && *(int32_t *)data) {
         launch_until_ns = now + LAUNCH_MAX_MS * 1000000ull;
     } else {
@@ -183,8 +185,10 @@ static void vita_power_hint(struct power_module *module, power_hint_t hint, void
             launch_until_ns = 0;
         until_ns = now + BOOST_MS * 1000000ull;
     }
+    const uint64_t new_end = until_ns > launch_until_ns ? until_ns : launch_until_ns;
     set_floors(true);
-    pthread_cond_signal(&wake);
+    if (!was_raised || new_end < prev_end)
+        pthread_cond_signal(&wake);
     pthread_mutex_unlock(&lock);
 }
 
