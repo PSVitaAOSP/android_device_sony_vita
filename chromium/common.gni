@@ -48,3 +48,5 @@ enable_gwp_asan = false
 enable_mdns = false
 enable_pdf = false
 enable_print_preview = false
+skia_use_dawn = false
+exclude_unwind_tables = true
