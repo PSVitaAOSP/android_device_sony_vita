@@ -1695,6 +1695,8 @@ static int32_t hwc2_set_layer_buffer(hwc2_device_t *dev, hwc2_display_t display,
     l.acquire_fence = acquireFence;
     ctx->validated_vh = nullptr;
     ctx->validated_fb = 0;
+    ctx->validated_vh2 = nullptr;
+    ctx->validated_fb2 = 0;
     return HWC2_ERROR_NONE;
 }
 

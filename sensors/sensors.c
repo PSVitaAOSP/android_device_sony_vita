@@ -403,8 +403,14 @@ static int vita_flush(struct sensors_poll_device_1 *dev, int handle)
 {
     struct vita_sensors *s = (struct vita_sensors *)dev;
     char h = handle;
+    uint32_t enabled;
 
-    if (handle < 1 || handle > num_sensors || !(s->enabled & (1u << handle)))
+    if (handle < 1 || handle > num_sensors)
+        return -EINVAL;
+    pthread_mutex_lock(&s->lock);
+    enabled = s->enabled;
+    pthread_mutex_unlock(&s->lock);
+    if (!(enabled & (1u << handle)))
         return -EINVAL;
     return write(s->wake[1], &h, 1) == 1 ? 0 : -errno;
 }
@@ -456,6 +462,8 @@ static int vita_poll(struct sensors_poll_device_t *dev, sensors_event_t *ev, int
     struct vita_sensors *s = (struct vita_sensors *)dev;
     int n = 0;
 
+    if (count <= 0)
+        return 0;
     while (!n) {
         struct pollfd p[NUM_SENSORS + 1] = { { s->wake[0], POLLIN, 0 } };
         int handle[NUM_SENSORS + 1], np = 1;
@@ -483,7 +491,10 @@ static int vita_poll(struct sensors_poll_device_t *dev, sensors_event_t *ev, int
             return -errno;
         }
         if (p[0].revents & POLLIN) {
-            r = read(s->wake[0], h, sizeof(h));
+            size_t max_r = (size_t)(count - n);
+            if (max_r > sizeof(h))
+                max_r = sizeof(h);
+            r = read(s->wake[0], h, max_r);
             for (ssize_t i = 0; i < r && n < count; i++) {
                 if (!h[i])
                     continue;
