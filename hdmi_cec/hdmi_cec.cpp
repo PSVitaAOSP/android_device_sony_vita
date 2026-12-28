@@ -165,8 +165,9 @@ static int cec_send_message(const hdmi_cec_device_t *dev, const cec_message_t *m
 
     pthread_mutex_lock(&v->lock);
     bool enabled = v->cec_enabled;
+    uint16_t phys_addr = v->phys_addr;
     pthread_mutex_unlock(&v->lock);
-    if (!enabled) {
+    if (!enabled || phys_addr == CEC_PHYS_ADDR_INVALID) {
         return HDMI_RESULT_FAIL;
     }
 
