@@ -20,7 +20,7 @@ diff --git a/chrome/browser/android/chrome_startup_flags.cc b/chrome/browser/and
 index 85b79db6a5..0eac96bbad 100644
 --- a/chrome/browser/android/chrome_startup_flags.cc
 +++ b/chrome/browser/android/chrome_startup_flags.cc
-@@ -22,4 +22,73 @@ void SetChromeSpecificCommandLineFlags() {
+@@ -22,4 +22,76 @@ void SetChromeSpecificCommandLineFlags() {
    base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
    if (!command_line->HasSwitch(switches::kEnableDomDistiller))
      command_line->AppendSwitch(switches::kEnableDomDistiller);
@@ -56,19 +56,21 @@ index 85b79db6a5..0eac96bbad 100644
 +  append_flag("disable-composited-antialiasing");
 +  append_flag("disable-smooth-scrolling");
 +  append_flag("disable-overscroll-edge-effect");
-+  append_val("gpu-program-cache-size-kb", "4096");
++  append_val("gpu-program-cache-size-kb", "2048");
 +  append_val("force-gpu-mem-available-mb", "24");
-+  append_val("disk-cache-size", "67108864");
++  append_val("disk-cache-size", "33554432");
 +  append_val("media-cache-size", "8388608");
 +  append_val("js-flags",
-+             "--max-old-space-size=128 --max-semi-space-size=8 "
-+             "--no-flush-bytecode --concurrent-sparkplug "
++             "--max-old-space-size=96 --max-semi-space-size=4 "
++             "--concurrent-sparkplug "
 +             "--concurrent-recompilation --maglev "
 +             "--invocation-count-for-turbofan=6000");
 +
 +  const std::string disabled =
 +      "BackForwardCache,SpareRendererForSitePerProcess,Prerender2,"
 +      "MediaRouter,PaintHolding,"
++      "MetricsReporting,Ukm,BackgroundTracing,RenderDocument,"
++      "SpeculationRulesPrefetchProxy,"
 +      "InterestFeedV2,InterestFeedContentSuggestions,WebFeed,"
 +      "OptimizationHints,OptimizationHintsFetching,OptimizationTargetPrediction,"
 +      "OptimizationGuideModelDownloading,OptimizationGuideOnDeviceModel,"

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PlayStation Vita SystemUI overlay (512 MiB RAM)
+-->
+<resources>
+    <!-- Trim recents thumbnail/icon caches (~12 MiB resident RAM vs 10x 960x544x4) -->
+    <integer name="config_recents_max_thumbnail_count">4</integer>
+    <integer name="config_recents_max_icon_count">10</integer>
+</resources>

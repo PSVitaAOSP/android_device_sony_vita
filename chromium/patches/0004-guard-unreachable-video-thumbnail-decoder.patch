@@ -26,21 +26,3 @@ index 642875c6a8..3c7239e630 100644
  
  void OnEncodedVideoFrameExtracted(
      std::unique_ptr<media::VideoFrameExtractor> video_frame_extractor,
-@@ -118,6 +120,7 @@ void OnEncodedVideoFrameExtracted(
-     return;
-   }
- 
-+#if BUILDFLAG(ENABLE_LIBVPX) || BUILDFLAG(ENABLE_AV1_DECODER)
- #if BUILDFLAG(ENABLE_LIBVPX) || BUILDFLAG(ENABLE_AV1_DECODER)
-   auto thumbnail_decoder = std::make_unique<media::VideoThumbnailDecoder>(
-       std::move(software_decoder), config, std::move(data));
-@@ -125,6 +128,9 @@ void OnEncodedVideoFrameExtracted(
-   auto* const thumbnail_decoder_ptr = thumbnail_decoder.get();
-   thumbnail_decoder_ptr->Start(base::BindOnce(
-       &OnSoftwareVideoFrameDecoded, std::move(log),
-+#else
-+  NOTREACHED();
-+#endif
-       std::move(thumbnail_decoder), std::move(video_frame_callback), config));
- #else
-   NOTREACHED();

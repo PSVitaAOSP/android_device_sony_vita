@@ -36,6 +36,10 @@
     <!-- Sustained performance mode for gamepad/emulator sessions (power.vita) -->
     <bool name="config_sustainedPerformanceModeSupported">true</bool>
 
+    <!-- Wi-Fi: relax background periodic scans to reduce wakeups on Marvell SD8787 -->
+    <integer translatable="false" name="config_wifi_framework_scan_interval">600000</integer>
+    <integer translatable="false" name="config_wifi_no_network_periodic_scan_interval">600000</integer>
+
     <!-- SQLite: default to WAL + NORMAL sync across all DBs to cut fsync stalls -->
     <string name="db_default_journal_mode" translatable="false">WAL</string>
     <string name="db_default_sync_mode" translatable="false">NORMAL</string>

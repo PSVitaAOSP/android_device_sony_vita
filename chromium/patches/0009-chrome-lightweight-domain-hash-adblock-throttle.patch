@@ -43,7 +43,7 @@ new file mode 100644
 index 0000000000..55b0f91d16
 --- /dev/null
 +++ b/chrome/common/vita_adblock_throttle.h
-@@ -0,0 +1,16302 @@
+@@ -0,0 +1,16310 @@
 +// Vita lightweight domain-hash & ad-path URLLoaderThrottle.
 +#ifndef CHROME_COMMON_VITA_ADBLOCK_THROTTLE_H_
 +#define CHROME_COMMON_VITA_ADBLOCK_THROTTLE_H_
@@ -16272,21 +16272,29 @@ index 0000000000..55b0f91d16
 +  return false;
 +}
 +
++inline bool EndsWithDomain(std::string_view host, std::string_view domain) {
++  if (host.size() < domain.size()) return false;
++  const size_t off = host.size() - domain.size();
++  if (host.substr(off) != domain) return false;
++  return off == 0 || host[off - 1] == '.';
++}
++
 +inline bool IsKnownAdPath(std::string_view host, std::string_view path) {
 +  if (path.find("/pagead/") != std::string_view::npos ||
-+      path.find("/api/stats/ads") != std::string_view::npos ||
-+      path.find("/ptracking") != std::string_view::npos ||
-+      path.find("/get_midroll_info") != std::string_view::npos ||
-+      path.find("/youtubei/v1/log_event") != std::string_view::npos ||
-+      path.find("/svc/shreddit/events") != std::string_view::npos ||
-+      path == "/sw.js" ||
-+      path.find("/api/stats/qoe") != std::string_view::npos ||
-+      path.find("/api/stats/atr") != std::string_view::npos ||
-+      path.find("/api/stats/playback") != std::string_view::npos ||
 +      path.find("/pcs/activeview") != std::string_view::npos ||
-+      path.find("/error_204") != std::string_view::npos ||
-+      path.find("/generate_204") != std::string_view::npos ||
 +      path.find("/an_webp/") != std::string_view::npos) {
++    return true;
++  }
++  if (EndsWithDomain(host, "youtube.com") &&
++      (path.find("/api/stats/ads") != std::string_view::npos ||
++       path.find("/ptracking") != std::string_view::npos ||
++       path.find("/get_midroll_info") != std::string_view::npos ||
++       path.find("/youtubei/v1/log_event") != std::string_view::npos ||
++       path.find("/api/stats/atr") != std::string_view::npos)) {
++    return true;
++  }
++  if (EndsWithDomain(host, "reddit.com") &&
++      path.find("/svc/shreddit/events") != std::string_view::npos) {
 +    return true;
 +  }
 +  return false;

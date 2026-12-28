@@ -160,6 +160,7 @@ int main(int argc, char **argv)
         "/system/lib/libhwui.so",
         "/system/lib/libgui.so",
         "/system/lib/libbinder.so",
+        "/system/framework/oat/arm/services.odex",
     };
     for (size_t i = 0; i < sizeof(libs) / sizeof(libs[0]) && !g_stop; i++)
         prewarm_file(libs[i]);

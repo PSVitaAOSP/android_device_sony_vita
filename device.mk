@@ -231,8 +231,9 @@ PRODUCT_DEX_PREOPT_DEFAULT_FLAGS := --compiler-filter=space
 PRODUCT_ART_USE_READ_BARRIER := false
 PRODUCT_DEX_PREOPT_MODULE_CONFIGS += \
     SystemUI=--compiler-filter=speed \
-    Trebuchet=--compiler-filter=speed
-PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := space
+    Trebuchet=--compiler-filter=speed \
+    services=--compiler-filter=speed
+PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed
 PRODUCT_DEX_PREOPT_BOOT_IMAGE_COMPILE_ALL := true
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.audio.flinger_standbytime_ms=1000 \
@@ -241,7 +242,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
     pm.dexopt.first-boot=space \
     pm.dexopt.boot=space \
     pm.dexopt.install=space \
-    pm.dexopt.bg-dexopt=space-profile \
+    pm.dexopt.bg-dexopt=space \
     pm.dexopt.ab-ota=space \
     pm.dexopt.inactive=space \
     pm.dexopt.shared=space \
@@ -251,9 +252,7 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # GMS 1616 s (DevKit f2fs3), so neither was ever compiled and each boot's post-boot dexopt
 # ran them again into the limit. Without it they finish once (system_server's watchdog did
 # not fire in 37 minutes of it).
-PRODUCT_PROPERTY_OVERRIDES += \
-    dalvik.vm.dex2oat-flags=--no-watch-dog -j2 \
-    dalvik.vm.extra-opts=-Xnorelocate
+# (dalvik.vm.dex2oat-flags and dalvik.vm.extra-opts live in system.prop so spaces are preserved.)
 
 # No telephony; disable LocationManagerService (Vita has no GPS)
 PRODUCT_PROPERTY_OVERRIDES += \

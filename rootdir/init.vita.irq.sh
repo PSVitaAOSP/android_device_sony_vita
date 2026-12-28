@@ -11,7 +11,7 @@ while read -r n rest; do
         *vita-msif*|*memory-card*|*e0900000*|*e0c00000*|*mmc0*|*mmc1*)
             echo 2 > "/proc/irq/$irq/smp_affinity" 2>/dev/null
             ;;
-        *e0c10000*|*mmc2*|*mwifiex*)
+        *e0c10000*|*mmc2*|*mwifiex*|*vita-venezia*|*vita-audio*|*dmac*)
             echo 4 > "/proc/irq/$irq/smp_affinity" 2>/dev/null
             ;;
         *psp2sgx*|*e8400000*|*vita-dsi*|*vita-display*|*vita-iftu*|*vita-vip*)

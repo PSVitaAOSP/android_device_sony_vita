@@ -2,11 +2,12 @@ diff --git a/sql/database.cc b/sql/database.cc
 index 6db6662b8a..902a78b840 100644
 --- a/sql/database.cc
 +++ b/sql/database.cc
-@@ -2170,6 +2170,8 @@ bool Database::OpenInternal(const std::string& db_file_path) {
+@@ -2170,6 +2170,9 @@ bool Database::OpenInternal(const std::string& db_file_path) {
          return false;
        }
      }
-+    std::ignore = Execute("PRAGMA synchronous=OFF");
++    std::ignore = Execute("PRAGMA journal_mode=WAL");
++    std::ignore = Execute("PRAGMA synchronous=NORMAL");
 +    std::ignore = Execute("PRAGMA temp_store=MEMORY");
    }
  
