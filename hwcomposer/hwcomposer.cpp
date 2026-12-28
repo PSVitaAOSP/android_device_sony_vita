@@ -77,12 +77,6 @@
 #define VITA_DRM_BLEND_COVERAGE   1
 #define VITA_DRM_BLEND_PIXEL_NONE 2
 
-struct vita_kms_buffer {
-    uint32_t handle, fb_id, pitch;
-    uint64_t size;
-    uint8_t *map;
-};
-
 struct vita_fb_pair {
     uint32_t xbgr_fb = 0;       /* Plane A (XBGR8888 / YUV420) */
     uint32_t abgr_fb = 0;       /* Plane B (ABGR8888 with alpha) */
@@ -110,8 +104,6 @@ struct vita_kms {
     int fd;
     uint32_t crtc_id, connector_id;
     struct drm_mode_modeinfo mode;
-    struct vita_kms_buffer buf[2];     /* the screen until SurfaceFlinger's first frame */
-    int front;
     /* dma-bufs imported for scanout, by GEM handle: the framebuffer targets
      * (two or three) and the buffers of DEVICE-composed layers. One map entry
      * per GEM handle because PRIME_FD_TO_HANDLE reuses handles without refcount. */
@@ -383,7 +375,9 @@ static int kms_set_crtc(struct vita_kms *kms, bool on)
 
     crtc.crtc_id = kms->crtc_id;
     if (on) {
-        crtc.fb_id = kms->front_fb ? kms->front_fb : kms->buf[kms->front].fb_id;
+        if (!kms->front_fb)
+            return -EINVAL;
+        crtc.fb_id = kms->front_fb;
         crtc.set_connectors_ptr = (uintptr_t)&kms->connector_id;
         crtc.count_connectors = 1;
         crtc.mode = kms->mode;
@@ -398,48 +392,6 @@ static int kms_set_crtc(struct vita_kms *kms, bool on)
             kms->plane2_fb = 0;
     }
     return ret;
-}
-
-static int kms_create_buffer(struct vita_kms *kms, struct vita_kms_buffer *b)
-{
-    struct drm_mode_create_dumb create = {};
-    struct drm_mode_fb_cmd2 fb = {};
-    struct drm_mode_map_dumb map = {};
-    int ret;
-
-    create.width = kms->mode.hdisplay;
-    create.height = kms->mode.vdisplay;
-    create.bpp = 32;
-    ret = kms_ioctl(kms->fd, DRM_IOCTL_MODE_CREATE_DUMB, &create);
-    if (ret)
-        return ret;
-    b->handle = create.handle;
-    b->pitch = create.pitch;
-    b->size = create.size;
-
-    /* R,G,B,X in memory: Android's RGBA_8888, the IFTU's format 0x10 */
-    fb.width = kms->mode.hdisplay;
-    fb.height = kms->mode.vdisplay;
-    fb.pixel_format = DRM_FORMAT_XBGR8888;
-    fb.handles[0] = b->handle;
-    fb.pitches[0] = b->pitch;
-    ret = kms_ioctl(kms->fd, DRM_IOCTL_MODE_ADDFB2, &fb);
-    if (ret)
-        return ret;
-    b->fb_id = fb.fb_id;
-
-    map.handle = b->handle;
-    ret = kms_ioctl(kms->fd, DRM_IOCTL_MODE_MAP_DUMB, &map);
-    if (ret)
-        return ret;
-    b->map = (uint8_t *)mmap(NULL, b->size, PROT_READ | PROT_WRITE, MAP_SHARED, kms->fd,
-                             map.offset);
-    if (b->map == MAP_FAILED) {
-        b->map = NULL;
-        return -errno;
-    }
-    memset(b->map, 0, b->size);
-    return 0;
 }
 
 static int kms_init(struct vita_hwc_context *ctx)
@@ -488,22 +440,15 @@ static int kms_init(struct vita_hwc_context *ctx)
         if (modes[i].type & DRM_MODE_TYPE_PREFERRED)
             kms->mode = modes[i];
 
-    ret = kms_create_buffer(kms, &kms->buf[0]);
-    if (ret) {
-        ALOGE("KMS: cannot create a scanout buffer: %s", strerror(-ret));
-        goto fail;
-    }
-    kms->front = 0;
-    ret = kms_set_crtc(kms, true);
-    if (ret)
-        goto fail;
+    /* Leave the kernel fbcon framebuffer on screen until the first real Android
+     * frame with visible layers (e.g. bootanimation) is presented. */
     ret = kms_init_atomic(kms, 0);
     if (ret)
         goto fail;
 
     ctx->width = kms->mode.hdisplay;
     ctx->height = kms->mode.vdisplay;
-    ctx->stride = kms->buf[0].pitch;
+    ctx->stride = (ctx->width * 4u + 255u) & ~255u;
     if (conn.mm_width && conn.mm_height) {
         ctx->xdpi = ctx->width * 254 / (conn.mm_width * 10);
         ctx->ydpi = ctx->height * 254 / (conn.mm_height * 10);
@@ -516,9 +461,6 @@ static int kms_init(struct vita_hwc_context *ctx)
 
 fail:
     ALOGE("KMS: setup failed (%d)", ret);
-    for (int i = 0; i < 2; i++)
-        if (kms->buf[i].map)
-            munmap(kms->buf[i].map, kms->buf[i].size);
     close(kms->fd);
     memset(kms, 0, sizeof(*kms));
     kms->fd = -1;
@@ -660,28 +602,6 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
     return fb.fb_id;
 }
 
-static void kms_destroy_boot_buffers(struct vita_kms *kms)
-{
-    for (int i = 0; i < 2; i++) {
-        struct vita_kms_buffer *b = &kms->buf[i];
-        if (b->map) {
-            munmap(b->map, b->size);
-            b->map = nullptr;
-        }
-        if (b->fb_id) {
-            kms_ioctl(kms->fd, DRM_IOCTL_MODE_RMFB, &b->fb_id);
-            b->fb_id = 0;
-        }
-        if (b->handle) {
-            struct drm_mode_destroy_dumb destroy = {};
-            destroy.handle = b->handle;
-            kms_ioctl(kms->fd, DRM_IOCTL_MODE_DESTROY_DUMB, &destroy);
-            b->handle = 0;
-        }
-        b->size = 0;
-    }
-}
-
 /*
  * One frame: a nonblocking commit of the target, shown once @acquire_fence
  * (the composition's, or -1) has signalled. Returns the commit's out fence,
@@ -709,8 +629,17 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
 
     if (!fb_id || !kms_wait_present(kms, 100))
         return -1;
-    if (kms->front_fb && (kms->buf[0].handle || kms->buf[1].handle))
-        kms_destroy_boot_buffers(kms);
+    if (!kms->crtc_on) {
+        if (acquire_fence >= 0) {
+            struct pollfd pfd = { .fd = acquire_fence, .events = POLLIN, .revents = 0 };
+            poll(&pfd, 1, 200);
+        }
+        kms->front_fb = fb_id;
+        if (kms_set_crtc(kms, true)) {
+            kms->front_fb = 0;
+            return -1;
+        }
+    }
 
     /* Object 0: Primary plane (Plane A) */
     uint32_t a_sw = (plane_a && plane_a->src_w) ? plane_a->src_w : (uint32_t)vh->width;
@@ -1291,7 +1220,17 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
         ctx->client_fence = -1;
     }
 
-    if (buf && !ctx->blanked) {
+    bool has_visible_layer = false;
+    if (!ctx->kms.crtc_on) {
+        for (const auto &l : ctx->layers) {
+            if (l.second.updated && !l.second.visible.empty()) {
+                has_visible_layer = true;
+                break;
+            }
+        }
+    }
+
+    if (buf && !ctx->blanked && (ctx->kms.crtc_on || has_visible_layer)) {
         const struct vita_handle *vh = vita_handle(buf);
         struct vita_plane_b pb = {};
         const struct vita_plane_b *pb_ptr = nullptr;
@@ -1466,7 +1405,7 @@ static int32_t hwc2_set_power_mode(hwc2_device_t *dev, hwc2_display_t display, i
         ctx->prev_n_device = 0;
         return ret ? HWC2_ERROR_NO_RESOURCES : HWC2_ERROR_NONE;
     }
-    if (ctx->kms.crtc_on)
+    if (ctx->kms.crtc_on || !ctx->kms.front_fb)
         return HWC2_ERROR_NONE;
     return kms_set_crtc(&ctx->kms, true) ? HWC2_ERROR_NO_RESOURCES : HWC2_ERROR_NONE;
 }
@@ -1863,9 +1802,6 @@ static hwc2_function_pointer_t hwc2_get_function(hwc2_device_t * /*dev*/, int32_
 static void hwc_free(struct vita_hwc_context *ctx)
 {
     if (ctx->kms.fd >= 0) {
-        for (int i = 0; i < 2; i++)
-            if (ctx->kms.buf[i].map)
-                munmap(ctx->kms.buf[i].map, ctx->kms.buf[i].size);
         if (ctx->kms.last_present >= 0)
             close(ctx->kms.last_present);
         close(ctx->kms.fd);

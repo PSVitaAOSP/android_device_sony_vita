@@ -177,7 +177,7 @@ service logcat_kmsg /system/bin/logcat -b crash -v brief -f /dev/kmsg *:E
 on property:ro.debuggable=1 && property:init.svc.logd=running
     start logcat_kmsg
 
-# fbcon shows the kernel log on the panel until SurfaceFlinger starts, then lets go of it
+# fbcon shows the kernel log on the panel until bootanimation starts, then lets go of it
 # so it never draws over the boot animation or the UI. The serial console keeps the log.
 # ($$ is init's escape for a literal $.)
 service fbcon_off /system/bin/sh -c "for c in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $$c/name && echo 0 > $$c/bind; done"
@@ -185,5 +185,8 @@ service fbcon_off /system/bin/sh -c "for c in /sys/class/vtconsole/vtcon*; do gr
     oneshot
     disabled
 
-on property:init.svc.surfaceflinger=running
+on property:init.svc.bootanim=running
+    start fbcon_off
+
+on property:sys.boot_completed=1
     start fbcon_off
