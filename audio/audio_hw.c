@@ -92,6 +92,7 @@ struct vita_audio_device {
     bool sco_output_open;
     bool sco_input_open;
     bool mic_mute;
+    bool has_codec;          /* WM8962 present (false on HDMI-only PlayStation TV) */
     bool hdmi;               /* a TV on HDMI: the speaker's sound goes there */
     int sco_fd;              /* the connection to system/bt, -1 until a SCO stream needs it */
     struct vita_stream_out *out; /* the codec or HDMI output while it is open */
@@ -214,9 +215,11 @@ static bool out_headphones(audio_devices_t devices)
     return devices & (AUDIO_DEVICE_OUT_WIRED_HEADPHONE | AUDIO_DEVICE_OUT_WIRED_HEADSET);
 }
 
-/* HDMI for the speaker while a TV is there */
+/* HDMI for the speaker while a TV is there; on HDMI-only PS TV SPDIF is device 0 */
 static unsigned int out_pcm_device(const struct vita_audio_device *adev, audio_devices_t devices)
 {
+    if (!adev->has_codec)
+        return 0;
     return adev->hdmi && !out_headphones(devices) ? DEVICE_HDMI : DEVICE_CODEC;
 }
 
@@ -227,6 +230,8 @@ static int route_output_locked(struct vita_audio_device *adev, audio_devices_t d
     bool headphones = out_headphones(devices);
     int ret;
 
+    if (!adev->has_codec)
+        return 0;
     ret = set_ctl(adev->mixer, "Speaker Switch", !headphones && !adev->hdmi);
     if (!ret)
         ret = set_ctl(adev->mixer, "Headphone Switch", headphones);
@@ -1008,6 +1013,9 @@ static int adev_open_input_stream(struct audio_hw_device *dev, audio_io_handle_t
     struct vita_stream_in *in;
     bool *open;
 
+    if (!sco && !adev->has_codec)
+        return -ENODEV;
+
     if (!input_config_supported(config) || sco != (config->sample_rate == SCO_RATE)) {
         config->sample_rate = sco ? SCO_RATE : RATE;
         config->format = AUDIO_FORMAT_PCM_16_BIT;
@@ -1113,27 +1121,33 @@ static int adev_open(const hw_module_t *module, const char *name, hw_device_t **
         free(adev);
         return -ENODEV;
     }
-    ret = set_ctl(adev->mixer, "Speaker Volume", SPEAKER_VOLUME);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "Headphone Volume", HEADPHONE_VOLUME);
-    /* The built-in microphone's path; DAPM powers it while a capture runs */
-    if (!ret)
-        ret = set_ctl(adev->mixer, "INPGAL IN1L Switch", 1);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "MIXINL PGA Switch", 1);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "Capture Volume", MIC_PGA_VOLUME);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "Capture Switch", 1);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "MIXINL PGA Volume", MIC_MIXIN_VOLUME);
-    /* A wired headset's microphone, the same gains on the right (SceCodec's mode 1) */
-    if (!ret)
-        ret = set_ctl(adev->mixer, "INPGAR IN1R Switch", 1);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "MIXINR PGA Switch", 1);
-    if (!ret)
-        ret = set_ctl(adev->mixer, "MIXINR PGA Volume", MIC_MIXIN_VOLUME);
+    adev->has_codec = mixer_get_ctl_by_name(adev->mixer, "Speaker Switch") != NULL;
+    ret = 0;
+    if (adev->has_codec) {
+        ret = set_ctl(adev->mixer, "Speaker Volume", SPEAKER_VOLUME);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "Headphone Volume", HEADPHONE_VOLUME);
+        /* The built-in microphone's path; DAPM powers it while a capture runs */
+        if (!ret)
+            ret = set_ctl(adev->mixer, "INPGAL IN1L Switch", 1);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "MIXINL PGA Switch", 1);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "Capture Volume", MIC_PGA_VOLUME);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "Capture Switch", 1);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "MIXINL PGA Volume", MIC_MIXIN_VOLUME);
+        /* A wired headset's microphone, the same gains on the right (SceCodec's mode 1) */
+        if (!ret)
+            ret = set_ctl(adev->mixer, "INPGAR IN1R Switch", 1);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "MIXINR PGA Switch", 1);
+        if (!ret)
+            ret = set_ctl(adev->mixer, "MIXINR PGA Volume", MIC_MIXIN_VOLUME);
+    } else {
+        ALOGI("no WM8962 codec on card %d; using HDMI SPDIF output only", CARD);
+    }
     if (ret) {
         mixer_close(adev->mixer);
         free(adev);
