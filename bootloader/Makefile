@@ -9,7 +9,7 @@ SRCDIR	= src
 INCDIR	= include
 LIBFDT	?= ../../../../external/dtc/libfdt
 LIBFDT_OBJS = $(addprefix libfdt/,fdt.o fdt_ro.o fdt_rw.o fdt_wip.o fdt_strerror.o fdt_sw.o)
-OBJS	= start.o main.o hdmi_mirror.o libc_extra.o exfat.o msif_pio.o sd_pio.o $(LIBFDT_OBJS)
+OBJS	= start.o main.o hdmi_mirror.o libc_extra.o exfat.o exfat_fsck.o msif_pio.o sd_pio.o $(LIBFDT_OBJS)
 
 PREFIX	= arm-vita-eabi
 CC	= $(PREFIX)-gcc

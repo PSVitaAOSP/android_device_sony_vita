@@ -56,6 +56,7 @@
 #include "msif_pio.h"
 #include "sd_pio.h"
 #include "exfat.h"
+#include "exfat_fsck.h"
 
 #define PAYLOAD_BASE	0x40300000
 #define SECTOR_SIZE	512
@@ -68,6 +69,9 @@
 /* exFAT's allocation bitmap while U-Boot is read from ux0: below where U-Boot downloads */
 #define EXFAT_BITMAP	((uint8_t *)0x4FE00000)
 #define EXFAT_BITMAP_SIZE (1u << 20)
+/* Scratch RAM for cold-boot exFAT orphan bitmap audit/repair (below RAM_END 0x60000000) */
+#define FSCK_SCRATCH	((uint8_t *)0x50000000)
+#define FSCK_SCRATCH_SIZE (20u << 20)
 #define CARD_DIR	"data/android/"
 /*
  * The lowest the decompressed kernel begins: its page tables at the kernel's
@@ -1263,6 +1267,24 @@ int card_write(uint32_t sector, const void *buf, uint32_t count)
 	return -1;
 }
 
+static int fsck_write_sectors(uint32_t sector, const void *buf, uint32_t count)
+{
+	if (handoff->card == VITA_HANDOFF_CARD_SD)
+		return sd_write_sectors(sector, buf, count);
+	return msif_write_sectors(sector, buf, count);
+}
+
+static void fsck_log_msg(const char *msg)
+{
+	LOG("%s", msg);
+}
+
+static const struct exfat_fsck_ops fsck_ops = {
+	.read_sectors = card_read,
+	.write_sectors = fsck_write_sectors,
+	.log = fsck_log_msg,
+};
+
 /*
  * Reads ux0:data/android/<name> to dst, whole sectors, max bytes at most: 0 and its length
  * in *len, 1 when there is no such file, -1 on errors (logged)
@@ -2009,6 +2031,9 @@ int main(struct sysroot_buffer *sysroot, uint32_t magic, uint32_t reason, uint32
 		((void (*)(void))save->resume)();
 		goto fatal_error;
 	}
+
+	if (!restarted)
+		exfat_fsck_check(handoff->ux0, FSCK_SCRATCH, FSCK_SCRATCH_SIZE, 1, &fsck_ops);
 
 	if (check_emmc_size() || boot_mode(sysroot, &mode))
 		goto fatal_error;

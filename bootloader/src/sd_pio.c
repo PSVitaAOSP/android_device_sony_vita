@@ -88,7 +88,8 @@ static int wait_int(uint32_t bits)
  * (four words for a long one, one otherwise):
  * r[0] the short one, or the long one's bits 127:96 to 31:0 (the host strips the CRC byte).
  */
-static int sd_cmd(uint8_t idx, uint32_t arg, uint32_t rsp, uint32_t blocks, uint32_t *r)
+static int sd_cmd_rw(uint8_t idx, uint32_t arg, uint32_t rsp, uint32_t blocks,
+		     int write, uint32_t *r)
 {
 	uint32_t start = read32(SYSTIME_LO), flags, mask = SDHCI_CMD_INHIBIT;
 
@@ -117,8 +118,9 @@ static int sd_cmd(uint8_t idx, uint32_t arg, uint32_t rsp, uint32_t blocks, uint
 		flags |= SDHCI_CMD_DATA;
 		wr16(SDHCI_MAKE_BLKSZ(0, SECTOR), SDHCI_BLOCK_SIZE);
 		wr16((uint16_t)blocks, SDHCI_BLOCK_COUNT);
-		wr16(SDHCI_TRNS_READ | (blocks > 1 ? SDHCI_TRNS_MULTI | SDHCI_TRNS_BLK_CNT_EN |
-					SDHCI_TRNS_ACMD12 : 0), SDHCI_TRANSFER_MODE);
+		wr16((write ? 0 : SDHCI_TRNS_READ) |
+		     (blocks > 1 ? SDHCI_TRNS_MULTI | SDHCI_TRNS_BLK_CNT_EN |
+				   SDHCI_TRNS_ACMD12 : 0), SDHCI_TRANSFER_MODE);
 	}
 	wr32(SDHCI_INT_ALL_MASK, SDHCI_INT_STATUS);
 	wr32(arg, SDHCI_ARGUMENT);
@@ -138,6 +140,31 @@ static int sd_cmd(uint8_t idx, uint32_t arg, uint32_t rsp, uint32_t blocks, uint
 	}
 	if ((rsp & MMC_RSP_BUSY) && wait_int(SDHCI_INT_DATA_END))
 		return -1;
+	return 0;
+}
+
+static int sd_cmd(uint8_t idx, uint32_t arg, uint32_t rsp, uint32_t blocks, uint32_t *r)
+{
+	return sd_cmd_rw(idx, arg, rsp, blocks, 0, r);
+}
+
+/* CMD13 until the card is ready for data again: it has programmed what it took */
+static int sd_wait_programmed(void)
+{
+	uint32_t start = read32(SYSTIME_LO), status;
+
+	do {
+		if (sd_cmd(MMC_CMD_SEND_STATUS, (uint32_t)card.rca << 16,
+			   MMC_RSP_R1, 0, &status))
+			return -1;
+		if (status & MMC_STATUS_MASK) {
+			LOG("SD card: status 0x%08X after a write\n", status);
+			return -1;
+		}
+		if (timed_out(start))
+			return -1;
+	} while (!(status & MMC_STATUS_RDY_FOR_DATA) ||
+		 (status & MMC_STATUS_CURR_STATE) == MMC_STATE_PRG);
 	return 0;
 }
 
@@ -287,9 +314,9 @@ int sd_init(void)
 	return 0;
 }
 
-int sd_read_sectors(uint32_t sector, void *buf, uint32_t count)
+static int sd_rw(int write, uint32_t sector, void *buf, uint32_t count)
 {
-	uint8_t *dst = buf;
+	uint8_t *ptr = buf;
 
 	if (!card.sectors || sector >= card.sectors || count > card.sectors - sector) {
 		LOG("SD card: sectors %u+%u past the card (%u)\n", sector, count, card.sectors);
@@ -297,25 +324,46 @@ int sd_read_sectors(uint32_t sector, void *buf, uint32_t count)
 	}
 	while (count) {
 		uint32_t n = count > MAX_BLOCKS ? MAX_BLOCKS : count, status;
+		uint8_t idx = write
+			? (n > 1 ? MMC_CMD_WRITE_MULTIPLE_BLOCK : MMC_CMD_WRITE_SINGLE_BLOCK)
+			: (n > 1 ? MMC_CMD_READ_MULTIPLE_BLOCK : MMC_CMD_READ_SINGLE_BLOCK);
 
-		if (sd_cmd(n > 1 ? MMC_CMD_READ_MULTIPLE_BLOCK : MMC_CMD_READ_SINGLE_BLOCK,
-			   card.block_addressing ? sector : sector * SECTOR, MMC_RSP_R1, n, &status))
+		if (sd_cmd_rw(idx, card.block_addressing ? sector : sector * SECTOR,
+			      MMC_RSP_R1, n, write, &status))
 			return -1;
-		for (uint32_t b = 0; b < n; b++, dst += SECTOR) {
-			if (wait_int(SDHCI_INT_DATA_AVAIL))
+		for (uint32_t b = 0; b < n; b++, ptr += SECTOR) {
+			if (wait_int(write ? SDHCI_INT_SPACE_AVAIL : SDHCI_INT_DATA_AVAIL))
 				return -1;
 			for (unsigned w = 0; w < SECTOR; w += 4) {
-				uint32_t v = rd32(SDHCI_BUFFER);
+				uint32_t v;
 
-				memcpy(dst + w, &v, 4);
+				if (write) {
+					memcpy(&v, ptr + w, 4);
+					wr32(v, SDHCI_BUFFER);
+				} else {
+					v = rd32(SDHCI_BUFFER);
+					memcpy(ptr + w, &v, 4);
+				}
 			}
 		}
 		if (wait_int(SDHCI_INT_DATA_END))
+			return -1;
+		if (write && sd_wait_programmed())
 			return -1;
 		sector += n;
 		count -= n;
 	}
 	return 0;
+}
+
+int sd_read_sectors(uint32_t sector, void *buf, uint32_t count)
+{
+	return sd_rw(0, sector, buf, count);
+}
+
+int sd_write_sectors(uint32_t sector, const void *buf, uint32_t count)
+{
+	return sd_rw(1, sector, (void *)buf, count);
 }
 
 const struct sd_card_info *sd_card(void)

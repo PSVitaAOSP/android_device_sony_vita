@@ -112,12 +112,13 @@ static int wait_int(uint8_t want)
 	}
 }
 
-int msif_read_sectors(uint32_t sector, void *buf, uint32_t count)
+static int msif_rw(int write, uint32_t sector, void *buf, uint32_t count)
 {
 	while (count) {
 		uint32_t n = count > 0x100 ? 0x100 : count;
 		uint8_t cmd[7] = {
-			CMD_READ_DATA, n >> 8, n, sector >> 24, sector >> 16, sector >> 8, sector,
+			write ? CMD_WRITE_DATA : CMD_READ_DATA,
+			n >> 8, n, sector >> 24, sector >> 16, sector >> 8, sector,
 		};
 
 		tpc(TPC_EX_SET_CMD, sizeof(cmd));
@@ -127,9 +128,9 @@ int msif_read_sectors(uint32_t sector, void *buf, uint32_t count)
 		for (uint32_t i = 0; i < n; i++) {
 			if (wait_int(INT_BREQ))
 				return -1;
-			tpc(TPC_READ_LONG_DATA, 512);
-			if (fifo_read(buf, 512) || wait_status(STATUS_READY) ||
-			    wait_status(STATUS_UNK1))
+			tpc(write ? TPC_WRITE_LONG_DATA : TPC_READ_LONG_DATA, 512);
+			if ((write ? fifo_write(buf, 512) : fifo_read(buf, 512)) ||
+			    wait_status(STATUS_READY) || wait_status(STATUS_UNK1))
 				return -1;
 			buf = (uint8_t *)buf + 512;
 		}
@@ -139,4 +140,14 @@ int msif_read_sectors(uint32_t sector, void *buf, uint32_t count)
 		count -= n;
 	}
 	return 0;
+}
+
+int msif_read_sectors(uint32_t sector, void *buf, uint32_t count)
+{
+	return msif_rw(0, sector, buf, count);
+}
+
+int msif_write_sectors(uint32_t sector, const void *buf, uint32_t count)
+{
+	return msif_rw(1, sector, (void *)buf, count);
 }

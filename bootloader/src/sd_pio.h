@@ -9,6 +9,8 @@
 int sd_init(void);
 /* Reads count 512-byte sectors from sector on; 0, or -1 on a card error or timeout. */
 int sd_read_sectors(uint32_t sector, void *buf, uint32_t count);
+/* Writes count 512-byte sectors from sector on; 0, or -1 on a card error or timeout. */
+int sd_write_sectors(uint32_t sector, const void *buf, uint32_t count);
 /* The slot off, as before a restart */
 void sd_power_off(void);
 
