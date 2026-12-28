@@ -606,7 +606,8 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
     else
         pair.xbgr_fb = fb.fb_id;
     pair.last_used = kms->fb_seq;
-    kms_evict_fbs(ctx, fb.fb_id, 10, 0);
+    if (kms->fbs.size() > 10)
+        kms_evict_fbs(ctx, fb.fb_id, 10, 0);
     return fb.fb_id;
 }
 
@@ -761,7 +762,7 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
     kms->plane2_fb = active_b ? plane_b->fb_id : 0;
     kms->last_present = dup(out_fence);
     kms->fb_seq++;
-    if ((kms->fb_seq & 15) == 0 && kms->fbs.size() > 4)
+    if ((kms->fb_seq & 31) == 0 && kms->fbs.size() > 6)
         kms_evict_fbs(ctx, 0, 10, 60);
     return out_fence;
 }
