@@ -18,7 +18,7 @@
 # NAT areas stay within them, where ext4's journal, tables and data did not.
 #
 # <src>                                                          <mnt_point>  <type>  <mnt_flags>                                        <fs_mgr_flags>
-/dev/block/platform/disks/by-name/userdata    /data        f2fs    noatime,nodiratime,nosuid,nodev,lazytime,active_logs=2,nodiscard,background_gc=on,gc_merge,extent_cache,fsync_mode=nobarrier  wait,formattable
+/dev/block/platform/disks/by-name/userdata    /data        f2fs    noatime,nodiratime,nosuid,nodev,lazytime,active_logs=2,nodiscard,background_gc=on,gc_merge,extent_cache,fsync_mode=nobarrier,inline_data,inline_dentry,flush_merge  wait,formattable
 /dev/block/platform/disks/by-name/cache       /cache       ext4    noatime,nosuid,nodev,noauto_da_alloc               wait,formattable
 /dev/block/platform/disks/by-name/misc        /misc        emmc    defaults                                           defaults
 /devices/platform/disks/block/vitasdcard      auto         auto    defaults                                           voldmanaged=sdcard1:auto
