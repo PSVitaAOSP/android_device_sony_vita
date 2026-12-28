@@ -39,6 +39,7 @@ PRODUCT_COPY_FILES += \
 #   vulkan.psp2sgx     - sgxv, Mesa's Vulkan 1.0 driver for the SGX
 # ---------------------------------------------------------------------------
 PRODUCT_PACKAGES += \
+    init.prewarm \
     android.hardware.graphics.allocator@2.0-impl \
     android.hardware.graphics.mapper@2.0-impl \
     android.hardware.graphics.composer@2.1-impl \
