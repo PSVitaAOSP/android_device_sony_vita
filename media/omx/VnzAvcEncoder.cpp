@@ -392,10 +392,23 @@ OMX_ERRORTYPE VnzAvcEncoder::internalSetParameter(OMX_INDEXTYPE index, const OMX
             } else {
                 mIdrInterval = 240;
             }
+            if (mStarted) {
+                stopEncoder();
+            }
             return OMX_ErrorNone;
         }
-        default:
-            return SoftVideoEncoderOMXComponent::internalSetParameter(index, params);
+        default: {
+            int32_t oldW = mWidth, oldH = mHeight;
+            OMX_COLOR_FORMATTYPE oldFmt = mColorFormat;
+            bool oldMeta = mInputDataIsMeta;
+            OMX_ERRORTYPE err = SoftVideoEncoderOMXComponent::internalSetParameter(index, params);
+            if (err == OMX_ErrorNone && mStarted &&
+                (mWidth != oldW || mHeight != oldH ||
+                 mColorFormat != oldFmt || mInputDataIsMeta != oldMeta)) {
+                stopEncoder();
+            }
+            return err;
+        }
     }
 }
 
@@ -556,11 +569,60 @@ void VnzAvcEncoder::onQueueFilled(OMX_U32 /* portIndex */) {
                 return;
             }
             srcSize = yuvSize;
-        } else if (srcSize < yuvSize) {
-            ALOGE("input buffer too small: %zu < %zu", srcSize, yuvSize);
-            mSignalledError = true;
-            notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
-            return;
+        } else {
+            const OMX_VIDEO_PORTDEFINITIONTYPE &def =
+                editPortInfo(kInputPortIndex)->mDef.format.video;
+            int32_t stride = def.nStride > mWidth ? def.nStride : mWidth;
+            int32_t sliceH = static_cast<int32_t>(def.nSliceHeight) > mHeight ?
+                             static_cast<int32_t>(def.nSliceHeight) : mHeight;
+
+            if (stride > mWidth || sliceH > mHeight) {
+                const bool nv12 = (mColorFormat == OMX_COLOR_FormatYUV420SemiPlanar);
+                const size_t yPlane = static_cast<size_t>(stride) * sliceH;
+                const size_t uvRow = nv12 ? static_cast<size_t>(stride) :
+                                            static_cast<size_t>(stride / 2);
+                const size_t uvH = static_cast<size_t>(mHeight / 2);
+                const size_t uvSliceH = static_cast<size_t>(sliceH / 2);
+                const size_t needed = nv12 ? (yPlane + uvRow * uvH) :
+                                             (yPlane + uvRow * uvSliceH + uvRow * uvH);
+                if (srcSize < needed) {
+                    ALOGE("padded input buffer too small: %zu < %zu (%dx%d stride=%d sliceH=%d)",
+                          srcSize, needed, mWidth, mHeight, stride, sliceH);
+                    mSignalledError = true;
+                    notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
+                    return;
+                }
+                if (mConvBuf.size() < yuvSize) {
+                    mConvBuf.resize(yuvSize);
+                }
+                uint8_t *dst = mConvBuf.data();
+                for (int32_t y = 0; y < mHeight; y++) {
+                    memcpy(dst + static_cast<size_t>(y) * mWidth,
+                           src + static_cast<size_t>(y) * stride, mWidth);
+                }
+                uint8_t *dstUV = dst + static_cast<size_t>(mWidth) * mHeight;
+                const uint8_t *srcUV = src + yPlane;
+                if (nv12) {
+                    for (size_t y = 0; y < uvH; y++) {
+                        memcpy(dstUV + y * mWidth, srcUV + y * stride, mWidth);
+                    }
+                } else {
+                    const size_t cw = static_cast<size_t>(mWidth / 2);
+                    const uint8_t *srcV = srcUV + uvRow * uvSliceH;
+                    uint8_t *dstV = dstUV + cw * uvH;
+                    for (size_t y = 0; y < uvH; y++) {
+                        memcpy(dstUV + y * cw, srcUV + y * uvRow, cw);
+                        memcpy(dstV + y * cw, srcV + y * uvRow, cw);
+                    }
+                }
+                src = dst;
+                srcSize = yuvSize;
+            } else if (srcSize < yuvSize) {
+                ALOGE("input buffer too small: %zu < %zu", srcSize, yuvSize);
+                mSignalledError = true;
+                notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
+                return;
+            }
         }
 
         struct vita_vnz_avcenc_frame fr;
