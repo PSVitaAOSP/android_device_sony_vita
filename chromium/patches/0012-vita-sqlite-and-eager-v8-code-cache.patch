@@ -1,0 +1,27 @@
+diff --git a/sql/database.cc b/sql/database.cc
+index 6db6662b8a..902a78b840 100644
+--- a/sql/database.cc
++++ b/sql/database.cc
+@@ -2170,6 +2170,8 @@ bool Database::OpenInternal(const std::string& db_file_path) {
+         return false;
+       }
+     }
++    std::ignore = Execute("PRAGMA synchronous=OFF");
++    std::ignore = Execute("PRAGMA temp_store=MEMORY");
+   }
+ 
+   CHECK(db_);
+diff --git a/third_party/blink/renderer/bindings/core/v8/v8_code_cache.cc b/third_party/blink/renderer/bindings/core/v8/v8_code_cache.cc
+index 75f9012a6c..33ce09ec62 100644
+--- a/third_party/blink/renderer/bindings/core/v8/v8_code_cache.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_code_cache.cc
+@@ -460,7 +460,8 @@ V8CodeCache::GetCompileOptionsInternal(
+   // If the resource is served from CacheStorage, generate the V8 code cache in
+   // the first load.
+   if (cache_handler->GetServingSource() ==
+-      CachedMetadataHandler::ServingSource::kCacheStorage) {
++      CachedMetadataHandler::ServingSource::kCacheStorage ||
++      source_text_length >= 32768) {
+     cache_options = mojom::blink::V8CacheOptions::kCodeWithoutHeatCheck;
+   }
+ 

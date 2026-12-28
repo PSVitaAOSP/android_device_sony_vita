@@ -125,15 +125,14 @@ BOARD_SYSTEMIMAGE_PARTITION_SIZE := 1610612736
 BOARD_USERDATAIMAGE_PARTITION_SIZE := 2147483648
 BOARD_CACHEIMAGE_PARTITION_SIZE := 16777216
 BOARD_CACHEIMAGE_FILE_SYSTEM_TYPE := ext4
-TARGET_COPY_OUT_VENDOR := vendor
-BOARD_VENDORIMAGE_PARTITION_SIZE := 268435456
-BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_ROOT_EXTRA_FOLDERS := odm
 
+# Disable ART Baker read barriers (use CMS GC: removes inline read barriers from all AOT code)
+ART_USE_READ_BARRIER := false
+
 # ---------------------------------------------------------------------------
-# Split /vendor, properties and HIDL HAL manifest (VNDK/Treble disabled)
+# Merged /system/vendor (/vendor -> /system/vendor) and HIDL HAL manifest
 # ---------------------------------------------------------------------------
-BOARD_PROPERTY_OVERRIDES_SPLIT_ENABLED := true
 DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
 DEVICE_MATRIX_FILE := $(DEVICE_PATH)/compatibility_matrix.xml
 

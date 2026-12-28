@@ -32,8 +32,10 @@
 /* the launcher's drawer (DevKit prof45c): 4.5% of frames janky, as at 497 and 222 MHz;
  * Sony's default 333 and 111 MHz, 13 to 17% */
 #define CPU_FLOOR_KHZ "497088"
+#define CPU_SUSTAINED_KHZ "331392"
 #define CPU_IDLE_SCREEN_ON_KHZ "220928"
 #define GPU_FLOOR_HZ "222000000"
+#define GPU_SUSTAINED_HZ "166000000"
 #define BOOST_MS 1500
 #define LAUNCH_MAX_MS 5000
 
@@ -44,6 +46,7 @@ static char cpu_lowest[16];
 static uint64_t until_ns, launch_until_ns;
 static bool raised;
 static bool interactive = true;
+static bool sustained = false;
 
 static uint64_t now_ns(void)
 {
@@ -62,12 +65,30 @@ static void put(int fd, const char *path, const char *value)
 }
 
 /* called with the lock held */
+static void apply_idle_floors(void)
+{
+    if (!interactive) {
+        put(cpu_fd, CPU_MIN, cpu_lowest);
+        put(gpu_fd, GPU_MIN, "0");
+    } else if (sustained) {
+        put(cpu_fd, CPU_MIN, CPU_SUSTAINED_KHZ);
+        put(gpu_fd, GPU_MIN, GPU_SUSTAINED_HZ);
+    } else {
+        put(cpu_fd, CPU_MIN, CPU_IDLE_SCREEN_ON_KHZ);
+        put(gpu_fd, GPU_MIN, "0");
+    }
+}
+
 static void set_floors(bool up)
 {
     if (up == raised)
         return;
-    put(cpu_fd, CPU_MIN, up ? CPU_FLOOR_KHZ : (interactive ? CPU_IDLE_SCREEN_ON_KHZ : cpu_lowest));
-    put(gpu_fd, GPU_MIN, up ? GPU_FLOOR_HZ : "0");
+    if (up) {
+        put(cpu_fd, CPU_MIN, CPU_FLOOR_KHZ);
+        put(gpu_fd, GPU_MIN, GPU_FLOOR_HZ);
+    } else {
+        apply_idle_floors();
+    }
     raised = up;
 }
 
@@ -127,13 +148,13 @@ static void vita_set_interactive(struct power_module *module, int on)
     interactive = on != 0;
     if (interactive) {
         if (!raised)
-            put(cpu_fd, CPU_MIN, CPU_IDLE_SCREEN_ON_KHZ);
+            apply_idle_floors();
     } else {
         until_ns = launch_until_ns = 0;
         if (raised) {
             set_floors(false);
         } else {
-            put(cpu_fd, CPU_MIN, cpu_lowest);
+            apply_idle_floors();
         }
     }
     pthread_mutex_unlock(&lock);
@@ -144,6 +165,14 @@ static void vita_power_hint(struct power_module *module, power_hint_t hint, void
     const uint64_t now = now_ns();
 
     (void)module;
+    if (hint == POWER_HINT_SUSTAINED_PERFORMANCE) {
+        pthread_mutex_lock(&lock);
+        sustained = data && *(int32_t *)data != 0;
+        if (!raised)
+            apply_idle_floors();
+        pthread_mutex_unlock(&lock);
+        return;
+    }
     if (hint != POWER_HINT_INTERACTION && hint != POWER_HINT_LAUNCH)
         return;
     pthread_mutex_lock(&lock);
