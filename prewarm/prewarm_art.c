@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mount.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -101,8 +102,48 @@ static bool has_suffix(const char *s, const char *suf)
     return sl >= sufl && strcmp(s + sl - sufl, suf) == 0;
 }
 
-int main(void)
+static int mount_system_overlayfs(void)
 {
+    DIR *d = opendir("/data/overlayfs/system/upper");
+    if (!d)
+        return 0;
+
+    bool has_entries = false;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (de->d_name[0] == '.' &&
+            (de->d_name[1] == '\0' || (de->d_name[1] == '.' && de->d_name[2] == '\0')))
+            continue;
+        has_entries = true;
+        break;
+    }
+    closedir(d);
+    if (!has_entries)
+        return 0;
+
+    if (mount("overlay", "/system", "overlay", MS_RDONLY,
+              "lowerdir=/system,upperdir=/data/overlayfs/system/upper,"
+              "workdir=/data/overlayfs/system/work") != 0) {
+        int kmsg = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+        if (kmsg >= 0) {
+            char msg[128];
+            int n = snprintf(msg, sizeof(msg),
+                             "<3>overlayfs: mounting /data/overlayfs/system over /system failed: %s\n",
+                             strerror(errno));
+            if (n > 0)
+                (void)write(kmsg, msg, (size_t)n);
+            close(kmsg);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && strcmp(argv[1], "--overlayfs") == 0)
+        return mount_system_overlayfs();
+
     if (read_mem_available_kb() < MIN_START_KB)
         return 0;
 

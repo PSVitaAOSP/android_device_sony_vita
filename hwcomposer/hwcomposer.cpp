@@ -1399,7 +1399,7 @@ static int32_t hwc2_set_power_mode(hwc2_device_t *dev, hwc2_display_t display, i
     /* off: display off, sleep in, the head down; on: the whole bring-up */
     kms_wait_present(&ctx->kms, 100);
     if (blank) {
-        int ret = ctx->kms.crtc_on ? kms_set_crtc(&ctx->kms, false) : 0;
+        int ret = kms_set_crtc(&ctx->kms, false);
 
         clear_device_releases(ctx);
         ctx->prev_n_device = 0;

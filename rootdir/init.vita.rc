@@ -78,8 +78,8 @@ on post-fs-data
     # Pace F2FS background GC to avoid foreground I/O & checkpoint stalls
     write /sys/fs/f2fs/vitaemmc4/gc_min_sleep_time 30000
     write /sys/fs/f2fs/vitaemmc4/max_victim_search 64
-    # before zygote and system_server read /system
-    exec - root root -- /vendor/bin/init.vita.overlayfs.sh
+    # before zygote and system_server read /system (native check avoids sh+ls fork when empty)
+    exec - root root -- /system/bin/init.prewarm --overlayfs
 
 on early-boot
     # hwcomposer.vita's release fences for DEVICE composition: the kernel's
