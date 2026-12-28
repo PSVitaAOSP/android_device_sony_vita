@@ -45,7 +45,7 @@ static const CodecProfileLevel kProfileLevels[] = {
 };
 
 static const uint32_t kNumInputBuffers = 4;
-static const uint32_t kInputBufferSize = 1024 * 1024;
+static const uint32_t kInputBufferSize = 512 * 1024;
 // the units keep their own references: graphic buffers (CDRAM) three for ping-pong headroom,
 // byte buffers four
 static const uint32_t kNumGraphicBuffers = 3;
@@ -63,7 +63,17 @@ static void InitOMXParams(T *params) {
 }
 
 static int openVip() {
+    static int sCachedIndex = -1;
     char path[64], name[32];
+
+    if (sCachedIndex >= 0) {
+        snprintf(path, sizeof(path), "/dev/video%d", sCachedIndex);
+        int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+        if (fd >= 0) {
+            return fd;
+        }
+        sCachedIndex = -1;
+    }
 
     for (int i = 0; i < 16; i++) {
         snprintf(path, sizeof(path), "/sys/class/video4linux/video%d/name", i);
@@ -80,6 +90,8 @@ static int openVip() {
         int fd = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
         if (fd < 0) {
             ALOGE("%s: %s", path, strerror(errno));
+        } else {
+            sCachedIndex = i;
         }
         return fd;
     }
