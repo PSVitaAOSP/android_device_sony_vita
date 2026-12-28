@@ -48,7 +48,7 @@ struct scan {
     int64_t timestamp;
 };
 
-enum { HANDLE_ACCEL = 1, HANDLE_GYRO = 2, NUM_SENSORS = 2 };
+enum { HANDLE_ACCEL = 1, HANDLE_GYRO = 2, HANDLE_MAG = 3, NUM_SENSORS = 3 };
 
 /* Each sensor's device and sample period (the MCU's 2 ms; the DevKit measured 2.003) */
 static const struct {
@@ -57,10 +57,16 @@ static const struct {
 } devices[NUM_SENSORS + 1] = {
     [HANDLE_ACCEL] = { "vita-motion-accel", { "in_accel_x", "in_accel_y", "in_accel_z" }, 10000 },
     [HANDLE_GYRO] = { "vita-motion-gyro", { "in_anglvel_x", "in_anglvel_y", "in_anglvel_z" }, 2000 },
+    [HANDLE_MAG] = { "vita-motion-mag", { "in_magn_x", "in_magn_y", "in_magn_z" }, 10000 },
 };
 
 struct axis_cal {
     float neutral[3], pos[3], neg[3];
+};
+
+struct mag_cal {
+    float offset[3], scale[3];
+    bool valid;
 };
 
 /* One sensor's IIO device */
@@ -78,6 +84,7 @@ struct vita_sensors {
     int wake[2];
     unsigned int hardware;
     struct axis_cal acc, gyr;
+    struct mag_cal mag;
     unsigned int enabled;
     int64_t period_ns[NUM_SENSORS + 1];
     int64_t next_ns[NUM_SENSORS + 1];
@@ -108,6 +115,20 @@ static struct sensor_t vita_sensor_list[NUM_SENSORS] = {
         .power = 6.0f,
         .minDelay = 2000,
         .stringType = SENSOR_STRING_TYPE_GYROSCOPE,
+        .maxDelay = 1000000,
+        .flags = SENSOR_FLAG_CONTINUOUS_MODE,
+    },
+    {
+        .name = "Vita magnetometer",
+        .vendor = "Sony (AKM)",
+        .version = 1,
+        .handle = HANDLE_MAG,
+        .type = SENSOR_TYPE_MAGNETIC_FIELD,
+        .maxRange = 4900.0f,
+        .resolution = 0.15f,
+        .power = 0.35f,
+        .minDelay = 10000,
+        .stringType = SENSOR_STRING_TYPE_MAGNETIC_FIELD,
         .maxDelay = 1000000,
         .flags = SENSOR_FLAG_CONTINUOUS_MODE,
     },
@@ -257,6 +278,61 @@ static void gyro_event(const struct vita_sensors *s, const uint16_t *raw, float 
         out[a] = m[a] * (float)M_PI / 180.0f;
 }
 
+/*
+ * Parse Barkley calibration block 1 (class 2: axis 4 offset, axis 6 scale).
+ * Falls back to raw AK8975 << 3 scaling (0.0375 uT/LSB) when block 1 has no
+ * valid class-2 records.
+ */
+static void parse_mag_calibration(struct vita_sensors *s, const uint8_t *b, int len)
+{
+    bool have_off = false, have_scale = false;
+
+    for (int a = 0; a < 3; a++) {
+        s->mag.offset[a] = 0.0f;
+        s->mag.scale[a] = 0.375f; /* 0.375 / 10 = 0.0375 uT/LSB for AK8975 << 3 */
+    }
+    s->mag.valid = false;
+    if (len < 12)
+        return;
+    int count = b[10] | (b[11] << 8);
+    if (count < 1 || count > 25 || len != 12 + count * RECORD)
+        return;
+    for (int i = 0; i < count; i++) {
+        const uint8_t *r = b + 12 + i * RECORD;
+        unsigned int kind = r[1], axis = r[2];
+
+        if (kind != 2 || (r[0] & 1))
+            continue;
+        if (axis == 4) {
+            for (int a = 0; a < 3; a++)
+                s->mag.offset[a] = record_value(r, a);
+            have_off = true;
+        } else if (axis == 6) {
+            for (int a = 0; a < 3; a++)
+                s->mag.scale[a] = record_value(r, a);
+            have_scale = true;
+        }
+    }
+    if (have_off && have_scale)
+        s->mag.valid = true;
+}
+
+/* libMotion FUN_8100a5fc: (scale * (raw_s16 - off)) / 10.0, then board axis swap */
+static void mag_event(const struct vita_sensors *s, const uint16_t *raw, float out[3])
+{
+    float v[3];
+
+    for (int a = 0; a < 3; a++)
+        v[a] = s->mag.scale[a] * ((float)(int16_t)raw[a] - s->mag.offset[a]) / 10.0f;
+    if (s->hardware > 5) {
+        out[0] = -v[1]; out[1] = -v[0]; out[2] = -v[2];
+    } else if (s->hardware == 5) {
+        out[0] = -v[1]; out[1] = v[0]; out[2] = v[2];
+    } else {
+        out[0] = -v[0]; out[1] = v[1]; out[2] = v[2];
+    }
+}
+
 /* The range every axis reaches from its neutral count, and one count's step */
 static void ranges(const struct axis_cal *c, float scale, struct sensor_t *t)
 {
@@ -360,10 +436,15 @@ static int emit(struct vita_sensors *s, int h, sensors_event_t *ev, int count)
             ev[n].type = SENSOR_TYPE_ACCELEROMETER;
             accel_event(s, sc->c, ev[n].acceleration.v);
             ev[n].acceleration.status = SENSOR_STATUS_ACCURACY_HIGH;
-        } else {
+        } else if (h == HANDLE_GYRO) {
             ev[n].type = SENSOR_TYPE_GYROSCOPE;
             gyro_event(s, sc->c, ev[n].gyro.v);
             ev[n].gyro.status = SENSOR_STATUS_ACCURACY_HIGH;
+        } else {
+            ev[n].type = SENSOR_TYPE_MAGNETIC_FIELD;
+            mag_event(s, sc->c, ev[n].magnetic.v);
+            ev[n].magnetic.status = s->mag.valid ? SENSOR_STATUS_ACCURACY_HIGH
+                                                 : SENSOR_STATUS_ACCURACY_MEDIUM;
         }
         n++;
     }
@@ -501,7 +582,7 @@ static int setup(struct vita_sensors *s)
     char path[160], text[16];
     int ret, n;
 
-    for (int h = 1; h <= NUM_SENSORS; h++) {
+    for (int h = 1; h <= HANDLE_GYRO; h++) {
         ret = setup_device(h, &s->d[h]);
         if (ret)
             return ret;
@@ -523,8 +604,20 @@ static int setup(struct vita_sensors *s)
         return ret;
     ranges(&s->acc, GRAVITY_EARTH, &vita_sensor_list[0]);
     ranges(&s->gyr, (float)M_PI / 180.0f, &vita_sensor_list[1]);
-    ALOGI("hardware %u; accelerometer +-%.1f m/s^2, gyroscope +-%.1f rad/s", s->hardware,
-          vita_sensor_list[0].maxRange, vita_sensor_list[1].maxRange);
+
+    if (setup_device(HANDLE_MAG, &s->d[HANDLE_MAG]) == 0) {
+        snprintf(path, sizeof(path), "%s/../calibration_mag", s->d[HANDLE_GYRO].dir);
+        n = read_file(path, block, sizeof(block));
+        parse_mag_calibration(s, block, n > 0 ? n : 0);
+        num_sensors = NUM_SENSORS;
+        ALOGI("hardware %u; accel +-%.1f m/s^2, gyro +-%.1f rad/s, mag cal=%d",
+              s->hardware, vita_sensor_list[0].maxRange, vita_sensor_list[1].maxRange,
+              s->mag.valid);
+    } else {
+        num_sensors = HANDLE_GYRO;
+        ALOGI("hardware %u; accel +-%.1f m/s^2, gyro +-%.1f rad/s (no magnetometer)",
+              s->hardware, vita_sensor_list[0].maxRange, vita_sensor_list[1].maxRange);
+    }
     return 0;
 }
 
@@ -557,8 +650,6 @@ static int vita_open(const struct hw_module_t *module, const char *id, struct hw
         ALOGI("no vita-motion devices: no sensors");
     else if (ret)
         ALOGE("vita-motion: %s; no sensors", strerror(-ret));
-    else
-        num_sensors = NUM_SENSORS;
     for (int h = 1; h <= NUM_SENSORS; h++)
         s->period_ns[h] = 200000000;
 

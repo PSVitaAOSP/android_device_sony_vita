@@ -29,6 +29,14 @@
 /sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_anglvel_x_en 0664 system system
 /sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_anglvel_y_en 0664 system system
 /sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_anglvel_z_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_magn_x_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_magn_y_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_magn_z_en 0664 system system
+
+# PS button blue LED and Syscon charge/PWM LEDs for lights.vita
+/sys/class/leds/gpio-led-ps-button-blue brightness 0664 system system
+/sys/class/leds/vita-charge brightness 0664 system system
+/sys/class/leds/vita-ps-pwm brightness 0664 system system
 
 # vita-camera's capture nodes for the camera HAL (camera provider: cameraserver, group camera)
 /dev/video*               0660   system     camera
