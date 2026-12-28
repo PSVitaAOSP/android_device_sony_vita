@@ -135,17 +135,6 @@ service art_prewarm /system/bin/init.prewarm
     disabled
     priority 19
 
-# Override /vendor/etc/init/android.hardware.camera.provider@2.4-service.rc so
-# camera HAL probing waits until sys.boot_completed=1 alongside cameraserver.
-service camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provider@2.4-service
-    class hal
-    user cameraserver
-    group audio camera input drmrpc
-    ioprio rt 4
-    capabilities SYS_NICE
-    disabled
-    writepid /dev/cpuset/camera-daemon/tasks /dev/stune/top-app/tasks
-
 # Pin storage/Wi-Fi/GPU/VSYNC IRQs across CPUs 1-3 to keep CPU0 clear for UI/JS
 service irq_affinity /vendor/bin/init.vita.irq.sh
     user root
