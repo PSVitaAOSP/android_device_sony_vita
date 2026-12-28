@@ -69,6 +69,7 @@ private:
     Vector<Mapping> mOutMaps;
     Vector<int> mOutFree;
     size_t mOutQueued;
+    uint32_t mOutQueuedMask;
 
     // CAPTURE: byte buffers' own MMAP buffers, or the output port's graphic buffers by index
     Vector<Mapping> mCapMaps;

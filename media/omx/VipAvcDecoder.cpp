@@ -124,6 +124,7 @@ VipAvcDecoder::VipAvcDecoder(
       mLastPending(false),
       mSourceChange(false),
       mOutQueued(0),
+      mOutQueuedMask(0),
       mCapQueued(0),
       mCapStride(0),
       mThreadStarted(false),
@@ -373,6 +374,7 @@ void VipAvcDecoder::stopOutput() {
         mOutFree.push(i);
     }
     mOutQueued = 0;
+    mOutQueuedMask = 0;
     mInputEos = false;
 }
 
@@ -389,6 +391,11 @@ void VipAvcDecoder::reclaimOutput() {
             }
             return;
         }
+        if (b.index >= mOutMaps.size() || b.index >= 32 ||
+            !(mOutQueuedMask & (1u << b.index))) {
+            continue;
+        }
+        mOutQueuedMask &= ~(1u << b.index);
         mOutFree.push(b.index);
         mOutQueued--;
     }
@@ -430,6 +437,9 @@ void VipAvcDecoder::feedInput() {
                 return;
             }
             mOutFree.pop();
+            if (index >= 0 && index < 32) {
+                mOutQueuedMask |= (1u << index);
+            }
             mOutQueued++;
         }
         bool eos = header->nFlags & OMX_BUFFERFLAG_EOS;

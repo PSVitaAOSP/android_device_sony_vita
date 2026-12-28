@@ -245,6 +245,8 @@ void VnzAudioDecoder::resetState() {
     mSignalledError = false;
     mSawInputEos = false;
     mSignalledOutputEos = false;
+    mAnchorTimeUs = 0;
+    mNumFramesOutput = 0;
 }
 
 OMX_ERRORTYPE VnzAudioDecoder::internalGetParameter(OMX_INDEXTYPE index, OMX_PTR params) {
