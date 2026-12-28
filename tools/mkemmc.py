@@ -31,6 +31,7 @@ table (vold takes the whole disk then), made with mkfs.vfat.
 import argparse
 import binascii
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -49,7 +50,7 @@ PARTITIONS = [
     ('boot', 'boot.img', 32 << 20, ANDROID_BOOT),
     ('system', 'system.f2fs.img', 1610612736, LINUX_FS),
     ('vendor', 'vendor.f2fs.img', 268435456, LINUX_FS),
-    ('userdata', 'userdata.img', 2147483648, LINUX_FS),
+    ('userdata', 'userdata.f2fs.img', 2147483648, LINUX_FS),
     ('cache', 'cache.img', 16777216, LINUX_FS),
     ('recovery', 'recovery.img', 32 << 20, ANDROID_BOOT),
     ('misc', 'misc.img', 1 << 20, LINUX_FS),
@@ -93,19 +94,42 @@ def gpt_header(disk_guid, current, backup, first, last, entries_lba, entries_crc
     return fields + bytes(SECTOR - len(fields))
 
 
+def find_make_f2fs():
+    for candidate in (
+        os.path.join(os.environ.get('ANDROID_HOST_OUT', ''), 'bin', 'make_f2fs'),
+        shutil.which('make_f2fs'),
+        shutil.which('mkfs.f2fs'),
+    ):
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def make_f2fs_image(path, size):
+    tool = find_make_f2fs()
+    if not tool:
+        sys.exit('make_f2fs not found; run "m make_f2fs" or put mkfs.f2fs on PATH')
+    with open(path, 'wb') as f:
+        f.truncate(size)
+    subprocess.run([tool, '-f', '-l', 'userdata', path], check=True,
+                   stdout=subprocess.DEVNULL)
+
+
 def build_emmc(product, output):
     layout = []
     lba = align(34 * SECTOR) // SECTOR
     for name, image, size, ptype in PARTITIONS:
         path = os.path.join(product, image)
+        if not os.path.exists(path) and name == 'userdata':
+            make_f2fs_image(path, size)
         if os.path.exists(path):
             length = os.path.getsize(path)
         elif name in OPTIONAL:
             path, length = None, 0
         else:
-            hint = (f': tools/mkf2fs.py makes it from {name}.img'
+            hint = (': tools/mkf2fs.py makes it from {}.img'.format(name)
                     if name in ('system', 'vendor') else '')
-            sys.exit(f'{path} is missing{hint}')
+            sys.exit('{} is missing{}'.format(path, hint))
         size = align(max(size, length))
         if length > size:
             sys.exit(f'{image} ({length} bytes) does not fit {size}')
