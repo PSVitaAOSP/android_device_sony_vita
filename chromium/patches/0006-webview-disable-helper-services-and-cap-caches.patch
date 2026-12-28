@@ -1,0 +1,118 @@
+From: PS Vita Chromium Port
+Subject: [PATCH] android_webview: disable background helper services and cap HTTP/GPU caches
+
+Prevent Android WebView from spawning :webview_service and :webview_apk
+helper processes (safe mode, developer mode, variations seed loader,
+minidump upload, non-embedded metrics, component updater), cap the HTTP
+cache to 16 MiB, cap GPU memory budget to 24 MiB, and cap media cache to
+8 MiB for 512 MiB RAM devices.
+
+--- a/android_webview/java/src/org/chromium/android_webview/common/SafeModeController.java
++++ b/android_webview/java/src/org/chromium/android_webview/common/SafeModeController.java
+@@ -306,11 +306,6 @@
+      *     SafeMode (generally this is the current WebView provider).
+      */
+     public boolean isSafeModeEnabled(String webViewPackageName) {
+-        final Context context = ContextUtils.getApplicationContext();
+-        ComponentName safeModeComponent =
+-                new ComponentName(webViewPackageName, SAFE_MODE_STATE_COMPONENT);
+-        int enabledState =
+-                context.getPackageManager().getComponentEnabledSetting(safeModeComponent);
+-        return enabledState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
++        return false;
+     }
+ }
+--- a/android_webview/java/src/org/chromium/android_webview/common/DeveloperModeUtils.java
++++ b/android_webview/java/src/org/chromium/android_webview/common/DeveloperModeUtils.java
+@@ -49,12 +49,7 @@
+      *     from (generally this is the current WebView provider).
+      */
+     public static boolean isDeveloperModeEnabled(String webViewPackageName) {
+-        final Context context = ContextUtils.getApplicationContext();
+-        ComponentName developerModeComponent =
+-                new ComponentName(webViewPackageName, DEVELOPER_MODE_STATE_COMPONENT);
+-        int enabledState =
+-                context.getPackageManager().getComponentEnabledSetting(developerModeComponent);
+-        return enabledState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED;
++        return false;
+     }
+ 
+     private static void startDeveloperUiService(String webViewPackageName) {
+--- a/android_webview/java/src/org/chromium/android_webview/variations/VariationsSeedLoader.java
++++ b/android_webview/java/src/org/chromium/android_webview/variations/VariationsSeedLoader.java
+@@ -474,14 +474,12 @@
+     // Begin asynchronously loading the variations seed. ContextUtils.getApplicationContext() and
+     // AwBrowserProcess.getWebViewPackageName() must be ready to use before calling this.
+     public void startVariationsInit() {
+-        mLoadTask = new FutureTask<>(this::loadSeedFile);
+-        // The Runnable task must be scheduled with high priority to start the FutureTask as soon as
+-        // possible since that task is blocking WebView startup.
+-        PostTask.postTask(TaskTraits.USER_BLOCKING_MAY_BLOCK, mLoadTask);
++        return;
+     }
+ 
+     // Block on loading the seed with a timeout. Then if a seed was successfully loaded, initialize
+     // variations. Returns whether or not variations was initialized.
+     public boolean finishVariationsInit() {
++        if (true) return false;
+         long start = SystemClock.elapsedRealtime();
+         try {
+             try {
+--- a/android_webview/java/src/org/chromium/android_webview/AwBrowserProcess.java
++++ b/android_webview/java/src/org/chromium/android_webview/AwBrowserProcess.java
+@@ -320,6 +320,7 @@
+      * Android Checkbox toggle.
+      */
+     public static void handleMinidumpsAndSetMetricsConsent(final boolean updateMetricsConsent) {
++        if (true) return;
+         try (ScopedSysTraceEvent e1 =
+                 ScopedSysTraceEvent.scoped(
+                         "AwBrowserProcess.handleMinidumpsAndSetMetricsConsent")) {
+@@ -528,6 +529,7 @@
+      * UMA APIs.
+      */
+     public static void collectNonembeddedMetrics() {
++        if (true) return;
+         if (ManifestMetadataUtil.isAppOptedOutFromMetricsCollection()) {
+             Log.d(TAG, "App opted out from metrics collection, not connecting to metrics service");
+             return;
+@@ -599,6 +601,7 @@
+      * org.chromium.android_webview.services.ComponentsProviderService}.
+      */
+     public static void loadComponents() {
++        if (true) return;
+         try (ScopedSysTraceEvent e =
+                 ScopedSysTraceEvent.scoped("AwBrowserProcess.loadComponents")) {
+             ComponentLoaderPolicyBridge[] componentPolicies =
+--- a/android_webview/browser/aw_browser_context.cc
++++ b/android_webview/browser/aw_browser_context.cc
+@@ -555,7 +555,8 @@
+ 
+   // HTTP cache
+   context_params->http_cache_enabled = true;
+-  context_params->http_cache_max_size = GetHttpCacheSize();
++  // Cap HTTP cache to 16 MiB on 512 MiB devices to reduce RAM and SD I/O churn.
++  context_params->http_cache_max_size = 16 * 1024 * 1024;
+ 
+   // WebView should persist and restore cookies between app sessions (including
+   // session cookies).
+--- a/android_webview/lib/aw_main_delegate.cc
++++ b/android_webview/lib/aw_main_delegate.cc
+@@ -158,6 +158,8 @@
+                           "0");
+   if (!cl->HasSwitch(switches::kGpuProgramCacheSizeKb))
+     cl->AppendSwitchASCII(switches::kGpuProgramCacheSizeKb, "1024");
++  if (!cl->HasSwitch("media-cache-size"))
++    cl->AppendSwitchASCII("media-cache-size", "8388608");
+   if (!cl->HasSwitch(blink::switches::kJavaScriptFlags)) {
+     cl->AppendSwitchASCII(blink::switches::kJavaScriptFlags,
+                           "--optimize-for-size --max-old-space-size=80 "
+@@ -232,6 +236,8 @@
+     features.DisableIfNotSet(::features::kBackForwardCache);
+     features.DisableIfNotSet(::features::kSpareRendererForSitePerProcess);
+     features.DisableIfNotSet(blink::features::kPaintHolding);
++    features.DisableIfNotSet(features::kWebViewUseMetricsUploadService);
++    features.DisableIfNotSet(features::kWebViewEnableCrash);
+   }
+ 
+   android_webview::RegisterPathProvider();

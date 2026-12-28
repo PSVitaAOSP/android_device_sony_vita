@@ -1,7 +1,8 @@
 # Chromium 138.0.7204.310 Patches for PlayStation Vita
 
 This directory contains the reconstructed patch set and GN configuration for building
-`MonochromePublic.apk` (browser + system WebView) for Android 8.1 (`armeabi-v7a`, Cortex-A9).
+`MonochromePublic.apk` (custom Chromium 138 browser + system WebView in one APK)
+for Android 8.1 (`armeabi-v7a`, Cortex-A9).
 
 ## Base Revisions
 
@@ -14,6 +15,9 @@ This directory contains the reconstructed patch set and GN configuration for bui
 2. `patches/0002-pgo-dump-browser-process.patch` — Dump the browser process LLVM `.profraw` in `NativeProfilingHandler::DumpProfilingDataOfAllProcesses` (needed for Phase 1 PGO collection only).
 3. `patches/0003-disable-oom-intervention.patch` — Disable `kOomIntervention` by default in `chrome/common/chrome_features.cc` (prevents V8 context purges at 14% of 512 MB RAM).
 4. `patches/0004-guard-unreachable-video-thumbnail-decoder.patch` — Guard unreachable `VpxVideoDecoder`/`Dav1dVideoDecoder` branch in `chrome/services/media_gallery_util/video_thumbnail_parser.cc` when both VPX and AV1 decoders are disabled (`-Werror,-Wunreachable-code`).
+5. `patches/0005-webview-single-process-and-low-ram-tuning.patch` — Force Android WebView into single-process mode (`WebViewChromiumFactoryProvider.java`) and bake in 512 MiB Vita defaults (`--enable-low-end-device-mode`, `--num-raster-threads=1`, `--gpu-rasterization-msaa-sample-count=0`, `--gpu-program-cache-size-kb=1024`, `--js-flags="--optimize-for-size --max-old-space-size=80 --max-semi-space-size=2"`, and disabling `BackForwardCache`, `SpareRendererForSitePerProcess`, `PaintHolding`) in `android_webview/lib/aw_main_delegate.cc`.
+6. `patches/0006-webview-disable-helper-services-and-cap-caches.patch` — Prevent `:webview_service` and `:webview_apk` helper processes from spawning (`SafeModeController`, `DeveloperModeUtils`, `VariationsSeedLoader`, minidump/metrics/components in `AwBrowserProcess`), cap HTTP cache to 16 MiB and media cache to 8 MiB.
+7. `patches/0007-chrome-single-process-and-low-ram-tuning.patch` — Bake Vita 512 MiB single-process (`--single-process`, `--no-sandbox`, `--test-type`), low-RAM, raster, cache, V8, and `--disable-features` flags into `SetChromeSpecificCommandLineFlags()` (`chrome/browser/android/chrome_startup_flags.cc`).
 
 ## 2. Post-138 Features Enabled by Default
 

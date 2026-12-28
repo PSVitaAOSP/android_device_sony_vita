@@ -33,6 +33,9 @@ enable_cardboard = false
 enable_openxr = false
 enable_vr = false
 enable_media_remoting = false
+enable_backup_ref_ptr_support = false
+use_raw_ptr_backup_ref_impl = false
+enable_reporting = false
 
 # Video via hardware MediaCodec (H.264) only; disable software VP8/VP9/AV1 decoders
 media_use_libvpx = false

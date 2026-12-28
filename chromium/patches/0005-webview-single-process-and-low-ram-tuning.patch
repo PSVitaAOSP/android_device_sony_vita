@@ -1,0 +1,63 @@
+From: PS Vita Chromium Port
+Subject: [PATCH] android_webview: force single-process mode and apply 512 MB tuning
+
+Force Android WebView into single-process mode (in-process renderer, GPU, and
+network service inside the host browser process) and bake in the low-RAM GPU,
+raster, V8 heap, and feature defaults tested on PlayStation Vita (512 MiB RAM).
+
+--- a/android_webview/glue/java/src/com/android/webview/chromium/WebViewChromiumFactoryProvider.java
++++ b/android_webview/glue/java/src/com/android/webview/chromium/WebViewChromiumFactoryProvider.java
+@@ -442,7 +442,8 @@
+             {
+                 CommandLine cl = CommandLine.getInstance();
+ 
+-                boolean multiProcess = webViewDelegate.isMultiProcessEnabled();
++                // Force single-process mode on 512 MiB devices to avoid a separate renderer process.
++                boolean multiProcess = false;
+                 if (multiProcess) {
+                     cl.appendSwitch(AwSwitches.WEBVIEW_SANDBOXED_RENDERER);
+                 }
+--- a/android_webview/lib/aw_main_delegate.cc
++++ b/android_webview/lib/aw_main_delegate.cc
+@@ -25,6 +25,7 @@
+ #include "android_webview/renderer/aw_content_renderer_client.h"
+ #include "base/android/apk_assets.h"
+ #include "base/android/build_info.h"
++#include "base/base_switches.h"
+ #include "base/check_op.h"
+ #include "base/command_line.h"
+ #include "base/cpu.h"
+@@ -146,6 +147,21 @@
+   // completed in the Web Platform.
+   cl->AppendSwitch(blink::switches::kDataUrlInSvgUseEnabled);
+ 
++  // PlayStation Vita (512 MiB RAM, 4x 497 MHz Cortex-A9, SGX543MP4) defaults.
++  cl->AppendSwitch(switches::kEnableLowEndDeviceMode);
++  if (!cl->HasSwitch(switches::kNumRasterThreads))
++    cl->AppendSwitchASCII(switches::kNumRasterThreads, "1");
++  if (!cl->HasSwitch(blink::switches::kGpuRasterizationMSAASampleCount))
++    cl->AppendSwitchASCII(blink::switches::kGpuRasterizationMSAASampleCount,
++                          "0");
++  if (!cl->HasSwitch(switches::kGpuProgramCacheSizeKb))
++    cl->AppendSwitchASCII(switches::kGpuProgramCacheSizeKb, "1024");
++  if (!cl->HasSwitch(blink::switches::kJavaScriptFlags)) {
++    cl->AppendSwitchASCII(blink::switches::kJavaScriptFlags,
++                          "--optimize-for-size --max-old-space-size=80 "
++                          "--max-semi-space-size=2");
++  }
++
+   if (cl->GetSwitchValueASCII(switches::kProcessType).empty()) {
+     // Browser process (no type specified).
+ 
+@@ -211,6 +226,11 @@
+ 
+     // Enabled by default for webview.
+     features.EnableIfNotSet(::features::kWebViewThreadSafeMediaDefault);
++
++    // Low-RAM memory/CPU savings.
++    features.DisableIfNotSet(::features::kBackForwardCache);
++    features.DisableIfNotSet(::features::kSpareRendererForSitePerProcess);
++    features.DisableIfNotSet(blink::features::kPaintHolding);
+   }
+ 
+   android_webview::RegisterPathProvider();
