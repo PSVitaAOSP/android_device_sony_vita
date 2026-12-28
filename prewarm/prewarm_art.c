@@ -163,8 +163,8 @@ int main(int argc, char **argv)
         "/system/framework/arm/boot.art",
         "/system/framework/arm/boot-framework.art",
         "/system/framework/arm/boot.oat",
-        "/system/framework/arm/boot-framework.oat",
         "/system/framework/oat/arm/services.odex",
+        "/system/framework/arm/boot-framework.oat",
     };
     for (size_t i = 0; i < sizeof(libs) / sizeof(libs[0]) && !g_stop; i++)
         prewarm_file(libs[i]);
