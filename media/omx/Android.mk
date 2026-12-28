@@ -13,12 +13,15 @@ LOCAL_SRC_FILES := \
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH)/../../gralloc \
     $(LOCAL_PATH)/../include \
+    external/libyuv/files/include \
     frameworks/native/include/media/openmax \
     frameworks/native/include/media/hardware
 LOCAL_HEADER_LIBRARIES := media_plugin_headers
 LOCAL_SHARED_LIBRARIES := \
     libstagefright_omx \
     libstagefright_foundation \
+    libui \
+    libyuv \
     libutils \
     libcutils \
     liblog

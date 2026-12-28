@@ -21,8 +21,15 @@
 #include <OMX_Video.h>
 #include <OMX_IndexExt.h>
 #include <OMX_VideoExt.h>
+#include <hardware/gralloc.h>
+#include <libyuv.h>
+#include <media/hardware/HardwareAPI.h>
 #include <media/stagefright/foundation/ADebug.h>
 #include <media/stagefright/omx/SoftVideoEncoderOMXComponent.h>
+#include <nativebase/nativebase.h>
+#include <ui/Fence.h>
+#include <ui/GraphicBufferMapper.h>
+#include <ui/Rect.h>
 
 #include "vita-venezia.h"
 #include "VnzAvcEncoder.h"
@@ -73,6 +80,8 @@ private:
 
     bool startEncoder();
     void stopEncoder();
+    const uint8_t *extractMetaFrame(uint8_t *dst, size_t dstSize,
+                                    const uint8_t *src, size_t srcSize);
 
     DISALLOW_EVIL_CONSTRUCTORS(VnzAvcEncoder);
 };
@@ -245,6 +254,58 @@ bool VnzAvcEncoder::startEncoder() {
     return true;
 }
 
+const uint8_t *VnzAvcEncoder::extractMetaFrame(
+        uint8_t *dst, size_t dstSize, const uint8_t *src, size_t srcSize) {
+    if (srcSize >= sizeof(VideoNativeMetadata)) {
+        MetadataBufferType type = *reinterpret_cast<const MetadataBufferType *>(src);
+        if (type == kMetadataBufferTypeANWBuffer) {
+            VideoNativeMetadata *meta =
+                const_cast<VideoNativeMetadata *>(reinterpret_cast<const VideoNativeMetadata *>(src));
+            ANativeWindowBuffer *buf = meta->pBuffer;
+            if (buf && (buf->format == HAL_PIXEL_FORMAT_RGBA_8888 ||
+                        buf->format == HAL_PIXEL_FORMAT_RGBX_8888 ||
+                        buf->format == HAL_PIXEL_FORMAT_BGRA_8888)) {
+                if (meta->nFenceFd >= 0) {
+                    sp<Fence> fence = new Fence(meta->nFenceFd);
+                    meta->nFenceFd = -1;
+                    if (fence->wait(1000) != OK) {
+                        ALOGE("Timed out waiting on input fence");
+                        return NULL;
+                    }
+                }
+                void *bits = NULL;
+                auto &mapper = GraphicBufferMapper::get();
+                status_t err = mapper.lock(
+                        buf->handle,
+                        GRALLOC_USAGE_SW_READ_OFTEN | GRALLOC_USAGE_SW_WRITE_NEVER,
+                        Rect(mWidth, mHeight), &bits);
+                if (err != OK || !bits) {
+                    ALOGE("GraphicBufferMapper::lock failed: %d", err);
+                    return NULL;
+                }
+                const int w = mWidth;
+                const int h = mHeight;
+                const int srcStride = buf->stride * 4;
+                uint8_t *dstY = dst;
+                uint8_t *dstU = dstY + w * h;
+                uint8_t *dstV = dstU + (w / 2) * (h / 2);
+                int conv = (buf->format == HAL_PIXEL_FORMAT_BGRA_8888)
+                    ? libyuv::ARGBToI420(static_cast<const uint8_t *>(bits), srcStride,
+                                         dstY, w, dstU, w / 2, dstV, w / 2, w, h)
+                    : libyuv::ABGRToI420(static_cast<const uint8_t *>(bits), srcStride,
+                                         dstY, w, dstU, w / 2, dstV, w / 2, w, h);
+                mapper.unlock(buf->handle);
+                if (conv != 0) {
+                    ALOGE("libyuv RGB->I420 failed: %d", conv);
+                    return NULL;
+                }
+                return dst;
+            }
+        }
+    }
+    return extractGraphicBuffer(dst, dstSize, src, srcSize, mWidth, mHeight);
+}
+
 OMX_ERRORTYPE VnzAvcEncoder::internalGetParameter(OMX_INDEXTYPE index, OMX_PTR params) {
     switch (index) {
         case OMX_IndexParamVideoBitrate: {
@@ -326,10 +387,10 @@ OMX_ERRORTYPE VnzAvcEncoder::internalSetParameter(OMX_INDEXTYPE index, const OMX
                 mEntropyMode = 0;
             }
             mLevelIdc = omxLevelToIdc(avc->eLevel);
-            if (avc->nPFrames < 300) {
+            if (avc->nPFrames < 240) {
                 mIdrInterval = avc->nPFrames + 1;
             } else {
-                mIdrInterval = 300;
+                mIdrInterval = 240;
             }
             return OMX_ErrorNone;
         }
@@ -383,6 +444,9 @@ void VnzAvcEncoder::onQueueFilled(OMX_U32 /* portIndex */) {
     List<BufferInfo *> &outQueue = getPortQueue(kOutputPortIndex);
 
     if (!mStarted) {
+        if (inQueue.empty() || outQueue.empty()) {
+            return;
+        }
         if (!startEncoder()) {
             mSignalledError = true;
             notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
@@ -484,9 +548,9 @@ void VnzAvcEncoder::onQueueFilled(OMX_U32 /* portIndex */) {
             if (mConvBuf.size() < yuvSize) {
                 mConvBuf.resize(yuvSize);
             }
-            src = extractGraphicBuffer(mConvBuf.data(), yuvSize, src, srcSize, mWidth, mHeight);
+            src = extractMetaFrame(mConvBuf.data(), yuvSize, src, srcSize);
             if (!src) {
-                ALOGE("extractGraphicBuffer failed");
+                ALOGE("extractMetaFrame failed");
                 mSignalledError = true;
                 notify(OMX_EventError, OMX_ErrorUndefined, 0, NULL);
                 return;
