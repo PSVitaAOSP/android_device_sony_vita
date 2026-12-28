@@ -15,9 +15,16 @@
     <bool name="config_voice_capable">false</bool>
     <bool name="config_sms_capable">false</bool>
 
-    <!-- Go: disable animated wallpaper and heavy background features -->
+    <!-- Go / 512 MiB: disable dreams, multi-user, blur, lockscreen rotation (keep WallpaperService for SystemUI/Trebuchet) -->
     <bool name="config_enableWallpaperService">true</bool>
     <bool name="config_dozeAfterScreenOff">false</bool>
+    <bool name="config_dreamsSupported">false</bool>
+    <bool name="config_dreamsEnabledByDefault">false</bool>
+    <bool name="config_enableMultiUserUI">false</bool>
+    <integer name="config_multiuserMaximumUsers">1</integer>
+    <bool name="config_sf_limitedAlpha">true</bool>
+    <bool name="config_sf_slowBlur">true</bool>
+    <bool name="config_enableLockScreenRotation">false</bool>
 
     <!-- The headphone jack is a switch of the Syscon button device (SW_HEADPHONE_INSERT) -->
     <bool name="config_useDevInputEventForAudioJack">true</bool>
