@@ -104,6 +104,9 @@ LOCAL_PREBUILT_MODULE_FILE := /dev/null
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_OVERRIDES_MODULES := \
     perfprofd \
+    vndservicemanager \
+    cameraserver \
+    android.hardware.camera.provider@2.4-service \
     drmserver \
     mediadrmserver \
     android.hardware.drm@1.0-service \

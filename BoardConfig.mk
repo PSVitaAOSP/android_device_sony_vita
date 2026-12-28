@@ -155,7 +155,7 @@ BOARD_MESA3D_VULKAN_DRIVERS := psp2sgx
 # SGX compiler's sources, so a change to either invalidates the cached
 # variants (android/Android.mk passes BOARD_MESA3D_CFLAGS to the Mesa build)
 PSP2SGX_BUILD_ID := $(shell find external/mesa3d/src/sony/compiler external/mesa3d/src/gallium/drivers/psp2sgx -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' \) | sort | xargs cat | sha1sum | cut -c1-16)
-BOARD_MESA3D_CFLAGS += -DPSP2SGX_BUILD_ID=$(PSP2SGX_BUILD_ID)
+BOARD_MESA3D_CFLAGS += -DPSP2SGX_BUILD_ID=$(PSP2SGX_BUILD_ID) -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
 TARGET_USES_HWC2 := true
 NUM_FRAMEBUFFER_SURFACE_BUFFERS := 3
 VSYNC_EVENT_PHASE_OFFSET_NS := 2000000
