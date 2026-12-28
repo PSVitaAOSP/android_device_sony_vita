@@ -1,0 +1,167 @@
+diff --git a/chrome/browser/commerce/shopping_service_factory.cc b/chrome/browser/commerce/shopping_service_factory.cc
+index 6198984f9e..582cfb00a1 100644
+--- a/chrome/browser/commerce/shopping_service_factory.cc
++++ b/chrome/browser/commerce/shopping_service_factory.cc
+@@ -123,7 +123,7 @@ ShoppingServiceFactory::BuildServiceInstanceForBrowserContext(
+ }
+ 
+ bool ShoppingServiceFactory::ServiceIsCreatedWithBrowserContext() const {
+-  return true;
++  return false;
+ }
+ 
+ bool ShoppingServiceFactory::ServiceIsNULLWhileTesting() const {
+diff --git a/chrome/browser/feed/feed_service_factory.cc b/chrome/browser/feed/feed_service_factory.cc
+index 7a9df79ee5..8a6e1450af 100644
+--- a/chrome/browser/feed/feed_service_factory.cc
++++ b/chrome/browser/feed/feed_service_factory.cc
+@@ -44,7 +44,7 @@
+ #endif
+ 
+ namespace feed {
+-const base::FilePath::CharType kFeedv2Folder[] = FILE_PATH_LITERAL("feedv2");
++[[maybe_unused]] const base::FilePath::CharType kFeedv2Folder[] = FILE_PATH_LITERAL("feedv2");
+ 
+ namespace internal {
+ const std::string_view GetFollowingFeedFollowCountGroupName(
+@@ -208,59 +208,7 @@ FeedServiceFactory::~FeedServiceFactory() = default;
+ std::unique_ptr<KeyedService>
+ FeedServiceFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+-  Profile* profile = Profile::FromBrowserContext(context);
+-
+-  content::StoragePartition* storage_partition =
+-      context->GetDefaultStoragePartition();
+-
+-  signin::IdentityManager* identity_manager =
+-      IdentityManagerFactory::GetForProfile(profile);
+-  std::string api_key;
+-  if (google_apis::IsGoogleChromeAPIKeyUsed()) {
+-    api_key = google_apis::GetAPIKey(chrome::GetChannel());
+-  }
+-
+-  scoped_refptr<base::SequencedTaskRunner> background_task_runner =
+-      base::ThreadPool::CreateSequencedTaskRunner(
+-          {base::MayBlock(), base::TaskPriority::USER_VISIBLE});
+-
+-  base::FilePath feed_dir(profile->GetPath().Append(kFeedv2Folder));
+-
+-  feed::ChromeInfo chrome_info;
+-  chrome_info.version = base::Version({CHROME_VERSION});
+-  chrome_info.channel = chrome::GetChannel();
+-#if BUILDFLAG(IS_ANDROID)
+-  regional_capabilities::RegionalCapabilitiesService* regional_capabilities =
+-      regional_capabilities::RegionalCapabilitiesServiceFactory::GetForProfile(
+-          profile);
+-  chrome_info.is_new_tab_search_engine_url_android_enabled =
+-      regional_capabilities->IsInEeaCountry();
+-#else
+-  chrome_info.is_new_tab_search_engine_url_android_enabled = false;
+-#endif
+-
+-  return std::make_unique<FeedService>(
+-      std::make_unique<FeedServiceDelegateImpl>(),
+-#if BUILDFLAG(IS_ANDROID)
+-      std::make_unique<RefreshTaskSchedulerImpl>(
+-          background_task::BackgroundTaskSchedulerFactory::GetForKey(
+-              profile->GetProfileKey())),
+-#else
+-      std::make_unique<internal::NoOpRefreshTaskScheduler>(),
+-#endif
+-      profile->GetPrefs(), g_browser_process->local_state(),
+-      storage_partition->GetProtoDatabaseProvider()->GetDB<feedstore::Record>(
+-          leveldb_proto::ProtoDbType::FEED_STREAM_DATABASE,
+-          feed_dir.AppendASCII("streamdb"), background_task_runner),
+-      storage_partition->GetProtoDatabaseProvider()->GetDB<feedkvstore::Entry>(
+-          leveldb_proto::ProtoDbType::FEED_KEY_VALUE_DATABASE,
+-          feed_dir.AppendASCII("keyvaldb"), background_task_runner),
+-      identity_manager,
+-      HistoryServiceFactory::GetForProfile(profile,
+-                                           ServiceAccessType::IMPLICIT_ACCESS),
+-      storage_partition->GetURLLoaderFactoryForBrowserProcess(),
+-      background_task_runner, api_key, chrome_info,
+-      TemplateURLServiceFactory::GetForProfile(profile));
++  return nullptr;
+ }
+ 
+ bool FeedServiceFactory::ServiceIsNULLWhileTesting() const {
+diff --git a/chrome/browser/history_clusters/history_clusters_service_factory.cc b/chrome/browser/history_clusters/history_clusters_service_factory.cc
+index fb32d466d3..85063c4a16 100644
+--- a/chrome/browser/history_clusters/history_clusters_service_factory.cc
++++ b/chrome/browser/history_clusters/history_clusters_service_factory.cc
+@@ -86,7 +86,7 @@ HistoryClustersServiceFactory::GetDefaultFactory() {
+ std::unique_ptr<KeyedService>
+ HistoryClustersServiceFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+-  return BuildService(context);
++  return nullptr;
+ }
+ 
+ // static
+diff --git a/chrome/browser/optimization_guide/optimization_guide_keyed_service_factory.cc b/chrome/browser/optimization_guide/optimization_guide_keyed_service_factory.cc
+index 5fc7d9f329..14b56f8f29 100644
+--- a/chrome/browser/optimization_guide/optimization_guide_keyed_service_factory.cc
++++ b/chrome/browser/optimization_guide/optimization_guide_keyed_service_factory.cc
+@@ -61,12 +61,12 @@ OptimizationGuideKeyedServiceFactory::~OptimizationGuideKeyedServiceFactory() =
+ std::unique_ptr<KeyedService> 
+   OptimizationGuideKeyedServiceFactory::BuildServiceInstanceForBrowserContext(
+     content::BrowserContext* context) const {
+-  return std::make_unique<OptimizationGuideKeyedService>(context);
++  return nullptr;
+ }
+ 
+ bool OptimizationGuideKeyedServiceFactory::ServiceIsCreatedWithBrowserContext()
+     const {
+-  return optimization_guide::features::IsOptimizationHintsEnabled();
++  return false;
+ }
+ 
+ bool OptimizationGuideKeyedServiceFactory::ServiceIsNULLWhileTesting() const {
+diff --git a/components/autofill/core/common/autofill_prefs.cc b/components/autofill/core/common/autofill_prefs.cc
+index 3ab8c8aaf5..453521597b 100644
+--- a/components/autofill/core/common/autofill_prefs.cc
++++ b/components/autofill/core/common/autofill_prefs.cc
+@@ -29,7 +29,7 @@ constexpr char kAutofillRanQuasiDuplicateExtraDeduplication[] =
+ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   // Synced prefs. Used for cross-device choices, e.g., credit card Autofill.
+   registry->RegisterBooleanPref(
+-      kAutofillProfileEnabled, true,
++      kAutofillProfileEnabled, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterIntegerPref(
+       kAutofillLastVersionDeduped, 0,
+@@ -38,7 +38,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+       kAutofillHasSeenIban, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterBooleanPref(
+-      kAutofillCreditCardEnabled, true,
++      kAutofillCreditCardEnabled, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PREF);
+   registry->RegisterBooleanPref(
+       kAutofillPaymentCvcStorage, true,
+diff --git a/components/password_manager/core/browser/password_manager.cc b/components/password_manager/core/browser/password_manager.cc
+index de9f04d1d0..6aa20b815e 100644
+--- a/components/password_manager/core/browser/password_manager.cc
++++ b/components/password_manager/core/browser/password_manager.cc
+@@ -411,7 +411,7 @@ void RecordProvisionalSaveFailure(
+ void PasswordManager::RegisterProfilePrefs(
+     user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(
+-      prefs::kCredentialsEnableService, true,
++      prefs::kCredentialsEnableService, false,
+       user_prefs::PrefRegistrySyncable::SYNCABLE_PRIORITY_PREF);
+ #if BUILDFLAG(IS_IOS)
+   // Deprecated pref in profile prefs.
+diff --git a/gpu/command_buffer/service/shared_context_state.cc b/gpu/command_buffer/service/shared_context_state.cc
+index 70a075adf4..e70a06b775 100644
+--- a/gpu/command_buffer/service/shared_context_state.cc
++++ b/gpu/command_buffer/service/shared_context_state.cc
+@@ -524,6 +524,8 @@ bool SharedContextState::InitializeGanesh(
+   size_t glyph_cache_max_texture_bytes;
+   DetermineGrCacheLimitsFromAvailableMemory(&max_resource_cache_bytes,
+                                             &glyph_cache_max_texture_bytes);
++  max_resource_cache_bytes =
++      std::min<size_t>(max_resource_cache_bytes, 24 * 1024 * 1024);
+ 
+   // If you make any changes to the GrContext::Options here that could
+   // affect text rendering, make sure to match the capabilities initialized
