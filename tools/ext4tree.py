@@ -67,6 +67,7 @@ class Inode:
 
 def debugfs(image, work, commands):
     """Runs commands in one debugfs script; returns each command's output (bytes)."""
+    image = os.path.abspath(image)
     script = os.path.join(work, 'debugfs.cmd')
     with open(script, 'wb') as f:
         f.write(b''.join(c + b'\n' for c in commands))
