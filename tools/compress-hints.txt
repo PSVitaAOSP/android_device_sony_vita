@@ -1,0 +1,35 @@
+# Hybrid EROFS compress-hints for PlayStation Vita (first-match-wins, no leading /).
+# Used with: mkfs.erofs -zlz4hc,9 -C32768 --compress-hints=compress-hints.txt
+#
+# Tier 0: Uncompressed (boot-critical, hot framework/UI, already-compressed media)
+0 ^init.*
+0 ^sbin/.*
+0 ^system/bin/.*
+0 ^system/xbin/.*
+0 ^system/etc/.*
+0 ^system/lib/.*
+0 ^system/framework/arm/boot.*
+0 ^system/framework/.*\.(jar|vdex|odex|art|oat)$
+0 ^system/priv-app/SystemUI/.*
+0 ^system/priv-app/Trebuchet/.*
+0 ^system/priv-app/SettingsProvider/.*
+0 ^system/app/LatinIME/.*
+0 .*\.(png|jpg|jpeg|webp|ogg|mp3|mp4|webm|gz|xz|zst|zip)$
+
+# Tier 1: LZ4HC 16 KiB pclusters (large interactive apps, random mmap faults)
+16384 ^system/app/VitaChromium/.*
+16384 ^system/priv-app/Settings/.*
+16384 ^system/priv-app/DocumentsUI/.*
+16384 ^system/priv-app/PackageInstaller/.*
+
+# Tier 2: LZ4HC 32 KiB pclusters (cold sequentially-read assets)
+32768 ^system/usr/icu/.*\.dat$
+32768 ^system/fonts/.*\.(ttf|otf|ttc)$
+32768 ^system/usr/hyphen-data/.*
+32768 ^system/usr/share/.*
+32768 ^system/usr/srec/.*
+32768 ^system/framework/framework-res\.apk$
+32768 ^system/framework/org\.lineageos\.platform-res\.apk$
+
+# Fallback: keep uncategorized files uncompressed
+0 .*
