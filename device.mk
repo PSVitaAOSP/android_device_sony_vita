@@ -4,10 +4,7 @@
 
 DEVICE_PATH := device/sony/vita
 
-# Launched with Android 8.1: full Treble
-$(call inherit-product, $(SRC_TARGET_DIR)/product/product_launched_with_o_mr1.mk)
-PRODUCT_FULL_TREBLE_OVERRIDE := true
-PRODUCT_PACKAGES += vndk_package
+# Full Treble / VNDK disabled for minimal RAM overhead (legacy flat linker)
 
 # a product overlay: it wins over Lineage's common overlay, a device overlay inherited after it
 # (lineage.mk) would lose to it (the WebView provider list, item 42)
