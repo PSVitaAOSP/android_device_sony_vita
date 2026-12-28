@@ -139,13 +139,14 @@ reads ux0 only to load U-Boot (`src/exfat.c`) and never writes the card.
 
 ## Building
 
-Needs VitaSDK with xerpi's [vita-libbaremetal](https://github.com/xerpi/vita-libbaremetal)
+Needs VitaSDK with [PSVitaAOSP/vita-libbaremetal](https://github.com/PSVitaAOSP/vita-libbaremetal)
 installed into it, and libfdt from the LineageOS tree:
 
     make                      # LIBFDT defaults to ../../../../external/dtc/libfdt
 
-`vita-android-bootloader.bin` is the payload of the BMLD00001 VPK
-(the baremetal loader, `BAREMETAL_PAYLOAD`).
+`vita-android-bootloader.bin` is packaged as the payload of the `BMLD00001` VPK
+using [PSVitaAOSP/vita-baremetal-loader](https://github.com/PSVitaAOSP/vita-baremetal-loader)
+(`BAREMETAL_PAYLOAD`).
 
 Linux drives the display with vita-display (KMS) on every model; there is no
 simple-framebuffer. The boot loader shows its progress, then vita-display adopts

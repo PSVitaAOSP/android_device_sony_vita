@@ -28,6 +28,7 @@ ext4tree.replace. --add PATH=FILE (repeatable) adds a file the image does not ha
 
 import argparse
 import os
+import platform
 import re
 import shutil
 import stat
@@ -40,7 +41,8 @@ import ext4tree                    # noqa: E402
 from ext4tree import fail          # noqa: E402
 
 TOP = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../../..'))
-TOOLS = os.path.join(TOP, 'out/soong/host/linux-arm64/bin')
+HOST_ARCH = 'linux-arm64' if platform.machine() in ('aarch64', 'arm64') else 'linux-x86'
+TOOLS = os.path.join(TOP, 'out/soong/host', HOST_ARCH, 'bin')
 FILE_CONTEXTS = 'obj/ETC/file_contexts.bin_intermediates/file_contexts.bin'
 XATTRS = {b'security.selinux', b'security.capability'}
 VFS_CAP_REVISION_2_EFFECTIVE = 0x02000001
@@ -162,7 +164,8 @@ def check_sload(output, tree, mount):
 
 def run(cmd, **kw):
     print(' '.join(cmd), flush=True)
-    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+    return subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, universal_newlines=True,
                           errors='replace', **kw)
 
 

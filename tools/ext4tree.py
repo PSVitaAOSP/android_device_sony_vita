@@ -72,7 +72,7 @@ def debugfs(image, work, commands):
         f.write(b''.join(c + b'\n' for c in commands))
     env = dict(os.environ, LC_ALL='C', DEBUGFS_PAGER='__none__', PAGER='__none__')
     r = subprocess.run(['debugfs', '-f', script, image], cwd=work, env=env,
-                       capture_output=True)
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     err = re.sub(rb'^debugfs [0-9.]+ \([^)]*\)\n', b'', r.stderr)
     if r.returncode != 0 or err:
         fail(f'debugfs failed ({r.returncode}):\n{err.decode(errors="replace")}')
