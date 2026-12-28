@@ -1,4 +1,4 @@
 # Multi-word Dalvik/ART properties (must live here because
 # PRODUCT_PROPERTY_OVERRIDES splits values on unquoted whitespace).
-dalvik.vm.dex2oat-flags=--no-watch-dog -j2
+dalvik.vm.dex2oat-flags=--no-watch-dog -j2 --runtime-arg -Xnorelocate
 dalvik.vm.extra-opts=-Xnorelocate -XX:ParallelGCThreads=3 -XX:ConcGCThreads=1
