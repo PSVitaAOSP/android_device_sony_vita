@@ -27,12 +27,11 @@ m -j"$(nproc)"
 
 ## Packaging Disk Images
 
-After building, convert `system.img` and `vendor.img` to F2FS, build the GPT disk image + virtual SD card, and split into sparse per-partition files for `ux0:data/android/`:
+After building, convert `system.img` to Hybrid EROFS (`system.erofs.img`, with `/vendor` merged into `/system/vendor`), build the GPT disk image + virtual SD card, and split into sparse per-partition files for `ux0:data/android/`:
 
 ```bash
-m make_f2fs sload_f2fs fsck.f2fs
-python3 device/sony/vita/tools/mkf2fs.py out/target/product/vita/system.img out/target/product/vita/system.f2fs.img -t /
-python3 device/sony/vita/tools/mkf2fs.py out/target/product/vita/vendor.img out/target/product/vita/vendor.f2fs.img -t /vendor
+m make_f2fs
+python3 device/sony/vita/tools/mkerofs.py out/target/product/vita/system.img out/target/product/vita/system.erofs.img
 python3 device/sony/vita/tools/mkemmc.py out/target/product/vita out/target/product/vita/emmc.img --sdcard out/target/product/vita/sdcard
 python3 device/sony/vita/tools/splitemmc.py --sparse out/target/product/vita/emmc.img out/target/product/vita/android-parts
 ```

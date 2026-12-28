@@ -5,11 +5,9 @@ emmc.img is a GPT disk with the partitions the boot chain and Android look
 for by name:
 
     boot      boot.img: the kernel and the DTBs (the loader reads it)
-    system    system.f2fs.img, mounted read-only as / (root=PARTLABEL=system): the
-              build's system.img as f2fs (tools/mkf2fs.py)
-    vendor    vendor.f2fs.img, mounted read-only by the first stage (device tree
-              fstab): the build's vendor.img as f2fs (tools/mkf2fs.py)
-    userdata  userdata.img, /data
+    system    system.erofs.img, mounted read-only as / (root=PARTLABEL=system)
+              with /vendor merged into /system/vendor (tools/mkerofs.py)
+    userdata  userdata.f2fs.img, /data (empty 2 GiB f2fs generated if missing)
     cache     cache.img, /cache
     recovery  recovery.img: the recovery's kernel, ramdisk and DTBs
     misc      misc.img: the bootloader message (BCB) Android writes
@@ -126,8 +124,8 @@ def build_emmc(product, output):
         elif name in OPTIONAL:
             path, length = None, 0
         else:
-            hint = (': tools/mkf2fs.py makes it from {}.img'.format(name)
-                    if name in ('system', 'vendor') else '')
+            hint = (': tools/mkerofs.py makes it from system.img'
+                    if name == 'system' else '')
             sys.exit('{} is missing{}'.format(path, hint))
         size = align(max(size, length))
         if length > size:

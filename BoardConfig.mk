@@ -76,8 +76,9 @@ TARGET_KERNEL_CLANG_COMPILE := true
 # kernel and the platform use one toolchain. Not clang 22 or newer, which
 # miscompiles 32-bit NEON (build-env/README). The kernel needs >= 17.0.1.
 # Overridable from the environment.
+VITA_KERNEL_CLANG_HOST := $(if $(filter aarch64 arm64,$(shell uname -m)),linux-arm64,linux-x86)
 VITA_KERNEL_CLANG_VERSION ?= clang-r536225
-TARGET_KERNEL_CLANG_PATH := $(ANDROID_BUILD_TOP)/prebuilts/clang/host/linux-arm64/$(VITA_KERNEL_CLANG_VERSION)/bin
+TARGET_KERNEL_CLANG_PATH := $(ANDROID_BUILD_TOP)/prebuilts/clang/host/$(VITA_KERNEL_CLANG_HOST)/$(VITA_KERNEL_CLANG_VERSION)/bin
 # kernel.mk only passes CC=; LLVM=<prefix>/ selects clang, ld.lld and the
 # llvm binutils for everything (HOSTCC included). CROSS_COMPILE only gives
 # clang its --target.
