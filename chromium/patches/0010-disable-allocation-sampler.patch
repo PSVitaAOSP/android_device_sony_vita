@@ -1,0 +1,83 @@
+diff --git a/components/heap_profiling/in_process/heap_profiler_controller.cc b/components/heap_profiling/in_process/heap_profiler_controller.cc
+index 9b5a7eb64e..c6e882e881 100644
+--- a/components/heap_profiling/in_process/heap_profiler_controller.cc
++++ b/components/heap_profiling/in_process/heap_profiler_controller.cc
+@@ -73,7 +73,7 @@ base::TimeDelta RandomInterval(base::TimeDelta mean) {
+ }
+ 
+ // Returns true iff `process_type` is handled by ProcessHistogramName.
+-bool HasProcessHistogramName(ProcessType process_type) {
++[[maybe_unused]] bool HasProcessHistogramName(ProcessType process_type) {
+   switch (process_type) {
+     case ProcessType::kBrowser:
+     case ProcessType::kRenderer:
+@@ -309,48 +309,7 @@ HeapProfilerController::~HeapProfilerController() {
+ 
+ bool HeapProfilerController::StartIfEnabled() {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+-  // Only supported processes are assigned a patterned histogram.
+-  if (HasProcessHistogramName(process_type_)) {
+-    constexpr char kEnabledHistogramName[] = "HeapProfiling.InProcess.Enabled";
+-    base::UmaHistogramBoolean(
+-        ProcessHistogramName(kEnabledHistogramName, process_type_),
+-        profiling_enabled_);
+-    // Also summarize over all supported process types.
+-    base::UmaHistogramBoolean(kEnabledHistogramName, profiling_enabled_);
+-  }
+-  if (!profiling_enabled_) {
+-    return false;
+-  }
+-  const size_t sampling_rate_bytes = GetSamplingRateForProcess(process_type_);
+-  if (sampling_rate_bytes > 0) {
+-    base::SamplingHeapProfiler::Get()->SetSamplingInterval(sampling_rate_bytes);
+-  }
+-  const float hash_set_load_factor =
+-      GetHashSetLoadFactorForProcess(process_type_);
+-  if (hash_set_load_factor > 0) {
+-    base::PoissonAllocationSampler::Get()->SetTargetHashSetLoadFactor(
+-        hash_set_load_factor);
+-  }
+-  base::SamplingHeapProfiler::Get()->Start();
+-
+-  if (process_type_ != ProcessType::kBrowser) {
+-    // ChildProcessSnapshotController will trigger snapshots.
+-    return true;
+-  }
+-
+-  const base::TimeDelta collection_interval = kCollectionInterval.Get();
+-  CHECK(collection_interval.is_positive());
+-  SnapshotParams params(
+-      collection_interval,
+-      /*use_random_interval=*/!suppress_randomness_for_testing_, stopped_,
+-      process_type_, creation_time_, std::move(on_first_snapshot_callback_));
+-  params.trigger_child_process_snapshot_closure = base::BindRepeating(
+-      &BrowserProcessSnapshotController::TakeSnapshotsOnSnapshotSequence,
+-      browser_process_snapshot_controller_->GetWeakPtr());
+-  snapshot_task_runner_->PostTask(
+-      FROM_HERE, base::BindOnce(&HeapProfilerController::ScheduleNextSnapshot,
+-                                std::move(params)));
+-  return true;
++  return false;
+ }
+ 
+ bool HeapProfilerController::GetSyntheticFieldTrial(
+diff --git a/components/memory_system/memory_system.cc b/components/memory_system/memory_system.cc
+index 95f0cb6588..83401356c1 100644
+--- a/components/memory_system/memory_system.cc
++++ b/components/memory_system/memory_system.cc
+@@ -268,14 +268,7 @@ void MemorySystem::Impl::InitializeHeapProfiler(
+ bool MemorySystem::Impl::DispatcherIncludesPoissonAllocationSampler(
+     const DispatcherParameters& dispatcher_parameters,
+     const InitializationData& initialization_data) {
+-  switch (dispatcher_parameters.poisson_allocation_sampler_inclusion) {
+-    case DispatcherParameters::PoissonAllocationSamplerInclusion::kEnforce:
+-      return true;
+-    case DispatcherParameters::PoissonAllocationSamplerInclusion::kDynamic:
+-      return initialization_data.has_profiling_client_started;
+-    case DispatcherParameters::PoissonAllocationSamplerInclusion::kIgnore:
+-      return false;
+-  }
++  return false;
+ }
+ #endif
+ 

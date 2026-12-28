@@ -1,16 +1,25 @@
-From: PS Vita Chromium Port
-Subject: [PATCH] build: pass -mcpu from arm_tune on 32-bit ARM
-
-Clang ignores -mtune for 32-bit ARM (leaving target-cpu as "generic").
-Pass -mcpu=$arm_tune in both cflags and ldflags so codegen and ThinLTO
-target Cortex-A9 directly.
-
+diff --git a/build/config/compiler/BUILD.gn b/build/config/compiler/BUILD.gn
+index 5c0e75727f..d86625d6a5 100644
 --- a/build/config/compiler/BUILD.gn
 +++ b/build/config/compiler/BUILD.gn
-@@ -1266,7 +1266,9 @@
-       if (arm_tune != "") {
--        cflags += [ "-mtune=$arm_tune" ]
-+        # clang ignores -mtune for 32-bit ARM (target-cpu stays "generic")
-+        cflags += [ "-mcpu=$arm_tune" ]
-+        ldflags += [ "-mcpu=$arm_tune" ]
+@@ -1271,6 +1271,20 @@ config("compiler_cpu_abi") {
+         cflags += [ "-mcpu=$arm_tune" ]
+         ldflags += [ "-mcpu=$arm_tune" ]
        }
++      if (is_android) {
++        # Vita bionic backports ARM32 ELF TLS (__tls_get_addr / __aeabi_read_tp
++        # at LIBC_Q). Use global-dynamic (never initial-exec: dlopen()ed .so).
++        cflags += [
++          "-fno-emulated-tls",
++          "-ftls-model=global-dynamic",
++        ]
++        ldflags += [
++          "-Wl,-mllvm,--emulated-tls=0",
++          "-Wl,--push-state,--as-needed",
++          rebase_path("//out/vita_tls_stub/libvita_tls_stub.so", root_build_dir),
++          "-Wl,--pop-state",
++        ]
++      }
+     } else if (current_cpu == "arm64") {
+       if (is_clang && !is_android && !is_nacl && !is_fuchsia &&
+           !is_chromeos_device) {
