@@ -104,6 +104,7 @@ struct vita_kms_buffer {
 struct vita_fb_pair {
     uint32_t xbgr_fb = 0;       /* Plane A (XBGR8888 / YUV420) */
     uint32_t abgr_fb = 0;       /* Plane B (ABGR8888 with alpha) */
+    uint64_t last_used = 0;     /* fb_seq of last reference for LRU/idle eviction */
 };
 
 struct vita_plane_b {
@@ -125,6 +126,7 @@ struct vita_kms {
      * (two or three) and the buffers of DEVICE-composed layers. One map entry
      * per GEM handle because PRIME_FD_TO_HANDLE reuses handles without refcount. */
     std::unordered_map<uint32_t, vita_fb_pair> fbs;
+    uint64_t fb_seq;            /* monotonic present counter for FB cache LRU */
     uint32_t front_fb;          /* the framebuffer on Plane A, or queued to be */
     uint32_t plane2_fb;         /* the framebuffer on Plane B, or 0 when blank */
     uint32_t plane_id;          /* the CRTC's primary plane (IFTU Plane A) */
@@ -539,9 +541,65 @@ fail:
 }
 
 /*
+ * Evict stale imported framebuffers from kms->fbs so dead app swapchains do
+ * not pin Vita CDRAM (128 MiB total; each 960x544 RGBA buffer is ~2 MiB).
+ * Never evicts anything currently on screen or validated for the pending frame.
+ */
+static void kms_evict_fbs(struct vita_hwc_context *ctx, uint32_t keep_fb,
+                          size_t max_entries, uint64_t max_age)
+{
+    struct vita_kms *kms = &ctx->kms;
+    auto fb_in_use = [&](uint32_t id) -> bool {
+        return id && (id == kms->front_fb || id == kms->plane2_fb ||
+                      id == ctx->validated_fb || id == ctx->validated_fb2 ||
+                      id == keep_fb);
+    };
+    auto release_entry = [&](std::unordered_map<uint32_t, vita_fb_pair>::iterator it) {
+        uint32_t gem = it->first;
+        struct drm_gem_close close = {};
+        if (it->second.xbgr_fb) {
+            uint32_t old_fb = it->second.xbgr_fb;
+            kms_ioctl(kms->fd, DRM_IOCTL_MODE_RMFB, &old_fb);
+        }
+        if (it->second.abgr_fb) {
+            uint32_t old_fb = it->second.abgr_fb;
+            kms_ioctl(kms->fd, DRM_IOCTL_MODE_RMFB, &old_fb);
+        }
+        close.handle = gem;
+        kms_ioctl(kms->fd, DRM_IOCTL_GEM_CLOSE, &close);
+        return kms->fbs.erase(it);
+    };
+
+    if (max_age > 0) {
+        for (auto it = kms->fbs.begin(); it != kms->fbs.end();) {
+            if (!fb_in_use(it->second.xbgr_fb) && !fb_in_use(it->second.abgr_fb) &&
+                kms->fb_seq > it->second.last_used &&
+                (kms->fb_seq - it->second.last_used) > max_age) {
+                it = release_entry(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+    while (kms->fbs.size() > max_entries) {
+        auto victim = kms->fbs.end();
+        for (auto it = kms->fbs.begin(); it != kms->fbs.end(); ++it) {
+            if (fb_in_use(it->second.xbgr_fb) || fb_in_use(it->second.abgr_fb))
+                continue;
+            if (victim == kms->fbs.end() || it->second.last_used < victim->second.last_used)
+                victim = it;
+        }
+        if (victim == kms->fbs.end())
+            break;
+        release_entry(victim);
+    }
+}
+
+/*
  * The display driver's framebuffer for a scanout buffer @vh (a framebuffer
  * target or a DEVICE layer's), imported on first use and cached by GEM handle.
- * Past 64 entries the cache evicts what is neither on screen nor the new one.
+ * Past 10 entries (or after 60 idle presents) the cache evicts oldest unused FBs
+ * so closed apps release their CDRAM immediately.
  */
 static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_handle *vh,
                               bool alpha = false)
@@ -560,6 +618,7 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
     auto cached = kms->fbs.find(prime.handle);
     bool have_entry = (cached != kms->fbs.end());
     if (have_entry) {
+        cached->second.last_used = kms->fb_seq;
         uint32_t existing = alpha ? cached->second.abgr_fb : cached->second.xbgr_fb;
         if (existing)
             return existing;
@@ -607,30 +666,8 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
         pair.abgr_fb = fb.fb_id;
     else
         pair.xbgr_fb = fb.fb_id;
-    auto fb_in_use = [&](uint32_t id) -> bool {
-        return id && (id == kms->front_fb || id == kms->plane2_fb ||
-                      id == ctx->validated_fb || id == ctx->validated_fb2 ||
-                      id == fb.fb_id);
-    };
-    for (auto it = kms->fbs.begin(); kms->fbs.size() > 64 && it != kms->fbs.end();) {
-        if (fb_in_use(it->second.xbgr_fb) || fb_in_use(it->second.abgr_fb)) {
-            ++it;
-            continue;
-        }
-        uint32_t gem = it->first;
-        struct drm_gem_close close = {};
-        if (it->second.xbgr_fb) {
-            uint32_t old_fb = it->second.xbgr_fb;
-            kms_ioctl(kms->fd, DRM_IOCTL_MODE_RMFB, &old_fb);
-        }
-        if (it->second.abgr_fb) {
-            uint32_t old_fb = it->second.abgr_fb;
-            kms_ioctl(kms->fd, DRM_IOCTL_MODE_RMFB, &old_fb);
-        }
-        close.handle = gem;
-        kms_ioctl(kms->fd, DRM_IOCTL_GEM_CLOSE, &close);
-        it = kms->fbs.erase(it);
-    }
+    pair.last_used = kms->fb_seq;
+    kms_evict_fbs(ctx, fb.fb_id, 10, 0);
     return fb.fb_id;
 }
 
@@ -764,6 +801,9 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
     kms->front_fb = fb_id;
     kms->plane2_fb = active_b ? plane_b->fb_id : 0;
     kms->last_present = dup(out_fence);
+    kms->fb_seq++;
+    if ((kms->fb_seq & 15) == 0 && kms->fbs.size() > 4)
+        kms_evict_fbs(ctx, 0, 10, 60);
     return out_fence;
 }
 
