@@ -19,6 +19,8 @@
 #     Contacts and CalendarProvider started at every boot and stayed cached (12
 #     MB with the contacts provider Contacts' boot receiver queries, 6.6 MB): no
 #     phone, and the calendar app is gone already.
+#     PacProcessor ships its own V8 library (~7 MB on /system) solely for PAC
+#     proxy autoconfig scripts, unused on this device.
 #
 # TelephonyProvider and BlockedNumberProvider stay: Settings' network reset
 # calls into them and fails on a missing provider. ContactsProvider stays for
@@ -73,6 +75,7 @@ LOCAL_OVERRIDES_PACKAGES := \
     LockClock \
     ManagedProvisioning \
     OneTimeInitializer \
+    PacProcessor \
     PhotoTable \
     PicoTts \
     PrintRecommendationService \
@@ -102,6 +105,7 @@ LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_OVERRIDES_MODULES := \
     perfprofd \
     android.hardware.cas@1.0-service \
+    android.hardware.gatekeeper@1.0-service \
     racoon \
     mtpd \
     storaged \
