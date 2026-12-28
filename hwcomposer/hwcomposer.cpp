@@ -111,6 +111,8 @@ struct vita_kms {
     uint64_t fb_seq;            /* monotonic present counter for FB cache LRU */
     uint32_t front_fb;          /* the framebuffer on Plane A, or queued to be */
     uint32_t plane2_fb;         /* the framebuffer on Plane B, or 0 when blank */
+    uint32_t prev_front_fb;     /* previous Plane A FB scanning out until vblank */
+    uint32_t prev_plane2_fb;    /* previous Plane B FB scanning out until vblank */
     uint32_t plane_id;          /* the CRTC's primary plane (IFTU Plane A) */
     uint32_t prop_fb_id, prop_src_x, prop_src_y, prop_src_w, prop_src_h;
     uint32_t prop_crtc_x, prop_crtc_y, prop_crtc_w, prop_crtc_h;
@@ -239,6 +241,8 @@ static bool kms_wait_present(struct vita_kms *kms, int timeout_ms)
     }
     close(kms->last_present);
     kms->last_present = -1;
+    kms->prev_front_fb = 0;
+    kms->prev_plane2_fb = 0;
     return true;
 }
 
@@ -388,8 +392,11 @@ static int kms_set_crtc(struct vita_kms *kms, bool on)
         ALOGE("KMS: SETCRTC %s failed: %s", on ? "on" : "off", strerror(-ret));
     else {
         kms->crtc_on = on;
-        if (!on)
+        if (!on) {
             kms->plane2_fb = 0;
+            kms->prev_front_fb = 0;
+            kms->prev_plane2_fb = 0;
+        }
     }
     return ret;
 }
@@ -478,6 +485,7 @@ static void kms_evict_fbs(struct vita_hwc_context *ctx, uint32_t keep_fb,
     struct vita_kms *kms = &ctx->kms;
     auto fb_in_use = [&](uint32_t id) -> bool {
         return id && (id == kms->front_fb || id == kms->plane2_fb ||
+                      id == kms->prev_front_fb || id == kms->prev_plane2_fb ||
                       id == ctx->validated_fb || id == ctx->validated_fb2 ||
                       id == keep_fb);
     };
@@ -747,6 +755,8 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
         ALOGE("KMS: the frame's commit failed: %s", strerror(-ret));
         return -1;
     }
+    kms->prev_front_fb = kms->front_fb;
+    kms->prev_plane2_fb = kms->plane2_fb;
     kms->front_fb = fb_id;
     kms->plane2_fb = active_b ? plane_b->fb_id : 0;
     kms->last_present = dup(out_fence);
