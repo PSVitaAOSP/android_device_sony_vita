@@ -556,7 +556,8 @@ static const struct vita_handoff *find_handoff(void)
 	if (h->card != VITA_HANDOFF_CARD_MEMORY && h->card != VITA_HANDOFF_CARD_SD)
 		return NULL;
 	if (h->nr_firmware > VITA_HANDOFF_MAX_FIRMWARE ||
-	    h->size > VENEZIA_WINDOW - PAYLOAD_BASE - VITA_HANDOFF_OFFSET)
+	    h->size > VENEZIA_WINDOW - PAYLOAD_BASE - VITA_HANDOFF_OFFSET ||
+	    h->size < sizeof(*h) + h->nr_extents * sizeof(h->extents[0]))
 		return NULL;
 	for (uint32_t i = 0; i < h->nr_firmware; i++) {
 		const struct vita_handoff_firmware *f = &h->firmware[i];

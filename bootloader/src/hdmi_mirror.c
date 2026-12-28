@@ -337,10 +337,12 @@ int hdmi_mirror_init(uint32_t fb, uint32_t width, uint32_t height,
 
 	/* state 5: PLL lock, 200 ms, TMDS on, 500 ms, AVMUTE off */
 	info->pll_wait = wait_pll_lock(500000);
-	wait_us(200000);
-	adv_update(ADV_MAIN, ADV_REG_TMDS, ADV_TMDS_OFF, 0);
-	wait_us(500000);
-	adv_update(ADV_MAIN, ADV_REG_GC, 0xC0, ADV_GC_AVMUTE_CLEAR);
+	if (info->pll_wait == 0) {
+		wait_us(200000);
+		adv_update(ADV_MAIN, ADV_REG_TMDS, ADV_TMDS_OFF, 0);
+		wait_us(500000);
+		adv_update(ADV_MAIN, ADV_REG_GC, 0xC0, ADV_GC_AVMUTE_CLEAR);
+	}
 
 	info->status = adv_read(ADV_MAIN, ADV_REG_STATUS);
 	info->power = adv_read(ADV_MAIN, ADV_REG_POWER);

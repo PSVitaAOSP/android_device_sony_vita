@@ -207,7 +207,8 @@ int exfat_mount(uint32_t start, void *buf, uint32_t size)
 
 	/* the root directory's bitmap entries: BitmapFlags bit 0 names the FAT they go with */
 	c = vol.root;
-	for (uint64_t i = 0; cluster_valid(c) && !(found[0] && (vol.nr_fats == 1 || found[1]));
+	for (uint64_t i = 0; i < vol.clusters && cluster_valid(c) &&
+	     !(found[0] && (vol.nr_fats == 1 || found[1]));
 	     i++, c = fat_get(c)) {
 		for (unsigned s = 0; s < (1u << vol.clus_shift); s++) {
 			if (card_read(cluster_sector(c) + s, sec, 1))
@@ -453,22 +454,38 @@ static uint32_t next_free(uint32_t c)
 static uint32_t chain_alloc(uint32_t last, uint64_t n)
 {
 	uint32_t first = 0, prev = last, c = vol.hint;
+	uint64_t i;
 
-	for (uint64_t i = 0; i < n; i++) {
+	for (i = 0; i < n; i++) {
 		c = next_free(c);
 		if (!c)
-			return 0;
+			goto fail;
 		bit_set(c, 1);
-		if (prev && fat_set(prev, c))
-			return 0;
+		if (prev && fat_set(prev, c)) {
+			bit_set(c, 0);
+			goto fail;
+		}
 		if (!first)
 			first = c;
 		prev = c;
 	}
 	if (fat_set(prev, FAT_EOC))
-		return 0;
+		goto fail;
 	vol.hint = prev + 1;
 	return first;
+
+fail:
+	if (first) {
+		uint32_t cur = first;
+
+		for (uint64_t k = 0; k < i && cluster_valid(cur); k++) {
+			uint32_t nxt = fat_get(cur);
+
+			bit_set(cur, 0);
+			cur = nxt;
+		}
+	}
+	return 0;
 }
 
 int exfat_allocate(uint64_t bytes, struct exfat_file *out)
@@ -496,12 +513,25 @@ int exfat_allocate(uint64_t bytes, struct exfat_file *out)
 int exfat_extend(struct exfat_file *f, uint64_t bytes)
 {
 	uint64_t have = clusters_for(f->length), want = clusters_for(bytes);
-	uint32_t last = chain_at(f, have - 1);
+	uint32_t last;
 
 	if (want <= have) {
 		f->length = bytes;
 		return 0;
 	}
+	if (have == 0) {
+		uint32_t first = chain_alloc(0, want);
+
+		if (!first)
+			return -1;
+		f->first_cluster = first;
+		f->no_fat_chain = 0;
+		f->length = bytes;
+		return 0;
+	}
+	last = chain_at(f, have - 1);
+	if (!cluster_valid(last))
+		return -1;
 	if (f->no_fat_chain) {
 		uint32_t c;
 
