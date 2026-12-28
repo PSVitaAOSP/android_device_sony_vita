@@ -192,6 +192,8 @@ struct vita_hwc_context {
     int device_release[2];
     int n_device;
     hwc2_layer_t device_layer[2];
+    int prev_n_device;
+    hwc2_layer_t prev_device_layer[2];
 };
 
 /* ---- KMS ---- */
@@ -1330,16 +1332,22 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
             if (out >= 0) {
                 *outPresentFence = out;
                 /* HWC2 getReleaseFences: signals when this commit latches and
-                 * takes the prior frame's DEVICE buffers off the display. */
-                for (int i = 0; i < n_dev; i++) {
+                 * takes Frame N-1's DEVICE buffers off the display. */
+                for (int i = 0; i < ctx->prev_n_device; i++) {
                     ctx->device_release[i] = dup(out);
-                    ctx->device_layer[i] = dev_layers[i];
+                    ctx->device_layer[i] = ctx->prev_device_layer[i];
                 }
-                ctx->n_device = n_dev;
+                ctx->n_device = ctx->prev_n_device;
+                for (int i = 0; i < n_dev; i++)
+                    ctx->prev_device_layer[i] = dev_layers[i];
+                ctx->prev_n_device = n_dev;
+            } else {
+                ctx->prev_n_device = 0;
             }
         }
     } else {
         clear_device_releases(ctx);
+        ctx->prev_n_device = 0;
     }
     if (fence >= 0)
         close(fence);
@@ -1432,6 +1440,7 @@ static int32_t hwc2_set_power_mode(hwc2_device_t *dev, hwc2_display_t display, i
         int ret = ctx->kms.crtc_on ? kms_set_crtc(&ctx->kms, false) : 0;
 
         clear_device_releases(ctx);
+        ctx->prev_n_device = 0;
         return ret ? HWC2_ERROR_NO_RESOURCES : HWC2_ERROR_NONE;
     }
     if (ctx->kms.crtc_on)
