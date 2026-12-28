@@ -148,6 +148,12 @@ BOARD_MESA3D_USES_MESON_BUILD := true
 BOARD_MESA3D_GALLIUM_DRIVERS := psp2sgx
 # sgxv, the Vulkan driver (src/sony/vulkan; README item 14)
 BOARD_MESA3D_VULKAN_DRIVERS := psp2sgx
+
+# The disk shader cache's driver id: a hash of the psp2sgx driver's and the
+# SGX compiler's sources, so a change to either invalidates the cached
+# variants (android/Android.mk passes BOARD_MESA3D_CFLAGS to the Mesa build)
+PSP2SGX_BUILD_ID := $(shell find external/mesa3d/src/sony/compiler external/mesa3d/src/gallium/drivers/psp2sgx -type f \( -name '*.c' -o -name '*.cpp' -o -name '*.h' \) | sort | xargs cat | sha1sum | cut -c1-16)
+BOARD_MESA3D_CFLAGS += -DPSP2SGX_BUILD_ID=$(PSP2SGX_BUILD_ID)
 TARGET_USES_HWC2 := true
 NUM_FRAMEBUFFER_SURFACE_BUFFERS := 2
 USE_OPENGL_RENDERER := true
