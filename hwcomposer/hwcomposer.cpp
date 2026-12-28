@@ -1018,6 +1018,29 @@ static int32_t hwc2_destroy_layer(hwc2_device_t *dev, hwc2_display_t display, hw
     if (it->second.acquire_fence >= 0)
         close(it->second.acquire_fence);
     ctx->layers.erase(it);
+    for (int i = 0; i < ctx->prev_n_device; ) {
+        if (ctx->prev_device_layer[i] == layer) {
+            for (int j = i + 1; j < ctx->prev_n_device; j++)
+                ctx->prev_device_layer[j - 1] = ctx->prev_device_layer[j];
+            ctx->prev_n_device--;
+        } else {
+            i++;
+        }
+    }
+    for (int i = 0; i < ctx->n_device; ) {
+        if (ctx->device_layer[i] == layer) {
+            if (ctx->device_release[i] >= 0)
+                close(ctx->device_release[i]);
+            for (int j = i + 1; j < ctx->n_device; j++) {
+                ctx->device_layer[j - 1] = ctx->device_layer[j];
+                ctx->device_release[j - 1] = ctx->device_release[j];
+            }
+            ctx->device_release[ctx->n_device - 1] = -1;
+            ctx->n_device--;
+        } else {
+            i++;
+        }
+    }
     return HWC2_ERROR_NONE;
 }
 

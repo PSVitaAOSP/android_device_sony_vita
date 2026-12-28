@@ -379,6 +379,10 @@ OMX_ERRORTYPE VnzAvcEncoder::internalSetParameter(OMX_INDEXTYPE index, const OMX
             if (avc->nPortIndex != kOutputPortIndex) {
                 return OMX_ErrorUndefined;
             }
+            uint32_t oldProfile = mProfileIdc;
+            uint32_t oldEntropy = mEntropyMode;
+            uint32_t oldLevel = mLevelIdc;
+            uint32_t oldIdr = mIdrInterval;
             if (avc->eProfile == OMX_VIDEO_AVCProfileMain) {
                 mProfileIdc = VITA_VNZ_AVC_PROFILE_MAIN;
                 mEntropyMode = (avc->bEntropyCodingCABAC == OMX_TRUE) ? 1 : 0;
@@ -392,7 +396,8 @@ OMX_ERRORTYPE VnzAvcEncoder::internalSetParameter(OMX_INDEXTYPE index, const OMX
             } else {
                 mIdrInterval = 240;
             }
-            if (mStarted) {
+            if (mStarted && (mProfileIdc != oldProfile || mEntropyMode != oldEntropy ||
+                             mLevelIdc != oldLevel || mIdrInterval != oldIdr)) {
                 stopEncoder();
             }
             return OMX_ErrorNone;
