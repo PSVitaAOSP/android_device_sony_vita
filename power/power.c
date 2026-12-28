@@ -32,8 +32,9 @@
 /* the launcher's drawer (DevKit prof45c): 4.5% of frames janky, as at 497 and 222 MHz;
  * Sony's default 333 and 111 MHz, 13 to 17% */
 #define CPU_FLOOR_KHZ "497088"
+#define CPU_IDLE_SCREEN_ON_KHZ "220928"
 #define GPU_FLOOR_HZ "222000000"
-#define BOOST_MS 1000
+#define BOOST_MS 1500
 #define LAUNCH_MAX_MS 5000
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -42,6 +43,7 @@ static int cpu_fd = -1, gpu_fd = -1;
 static char cpu_lowest[16];
 static uint64_t until_ns, launch_until_ns;
 static bool raised;
+static bool interactive = true;
 
 static uint64_t now_ns(void)
 {
@@ -64,7 +66,7 @@ static void set_floors(bool up)
 {
     if (up == raised)
         return;
-    put(cpu_fd, CPU_MIN, up ? CPU_FLOOR_KHZ : cpu_lowest);
+    put(cpu_fd, CPU_MIN, up ? CPU_FLOOR_KHZ : (interactive ? CPU_IDLE_SCREEN_ON_KHZ : cpu_lowest));
     put(gpu_fd, GPU_MIN, up ? GPU_FLOOR_HZ : "0");
     raised = up;
 }
@@ -121,11 +123,19 @@ static void vita_power_init(struct power_module *module)
 static void vita_set_interactive(struct power_module *module, int on)
 {
     (void)module;
-    if (on)
-        return;
     pthread_mutex_lock(&lock);
-    until_ns = launch_until_ns = 0;
-    set_floors(false);
+    interactive = on != 0;
+    if (interactive) {
+        if (!raised)
+            put(cpu_fd, CPU_MIN, CPU_IDLE_SCREEN_ON_KHZ);
+    } else {
+        until_ns = launch_until_ns = 0;
+        if (raised) {
+            set_floors(false);
+        } else {
+            put(cpu_fd, CPU_MIN, cpu_lowest);
+        }
+    }
     pthread_mutex_unlock(&lock);
 }
 

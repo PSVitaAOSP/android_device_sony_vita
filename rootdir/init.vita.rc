@@ -109,10 +109,17 @@ on boot
     write /proc/sys/net/ipv4/tcp_mtu_probing 1
 
 on property:sys.boot_completed=1
-    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 41424
+    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 220928
+    start irq_affinity
     start media
     start mediaextractor
     start mediacodec
+
+# Pin storage/Wi-Fi/GPU/VSYNC IRQs across CPUs 1-3 to keep CPU0 clear for UI/JS
+service irq_affinity /vendor/bin/init.vita.irq.sh
+    user root
+    oneshot
+    disabled
 
 on property:init.svc.wpa_supplicant=running
     write /proc/sys/net/ipv6/conf/mlan0/disable_ipv6 1

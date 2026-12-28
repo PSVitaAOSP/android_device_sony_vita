@@ -108,7 +108,7 @@ struct vita_kms {
     std::unordered_map<uint32_t, uint32_t> fbs;
     uint32_t front_fb;          /* the framebuffer on screen, or queued to be */
     uint32_t plane_id;          /* the CRTC's primary plane */
-    uint32_t prop_fb_id, prop_in_fence, prop_out_fence;
+    uint32_t prop_fb_id, prop_src_w, prop_src_h, prop_in_fence, prop_out_fence;
     int last_present;           /* the last commit's out fence, or -1 */
     bool crtc_on;
 };
@@ -311,11 +311,14 @@ static int kms_init_atomic(struct vita_kms *kms, int crtc_index)
                 kms->plane_id = planes[i];
     }
     kms->prop_fb_id = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "FB_ID");
+    kms->prop_src_w = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "SRC_W");
+    kms->prop_src_h = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE, "SRC_H");
     kms->prop_in_fence = kms_prop_id(kms->fd, kms->plane_id, DRM_MODE_OBJECT_PLANE,
                                      "IN_FENCE_FD");
     kms->prop_out_fence = kms_prop_id(kms->fd, kms->crtc_id, DRM_MODE_OBJECT_CRTC,
                                       "OUT_FENCE_PTR");
-    if (!kms->plane_id || !kms->prop_fb_id || !kms->prop_in_fence || !kms->prop_out_fence) {
+    if (!kms->plane_id || !kms->prop_fb_id || !kms->prop_src_w || !kms->prop_src_h ||
+        !kms->prop_in_fence || !kms->prop_out_fence) {
         ALOGE("KMS: no primary plane with FB_ID and IN_FENCE_FD, or no OUT_FENCE_PTR "
               "(plane %u, properties %u %u %u)", kms->plane_id, kms->prop_fb_id,
               kms->prop_in_fence, kms->prop_out_fence);
@@ -497,12 +500,32 @@ static uint32_t kms_buffer_fb(struct vita_hwc_context *ctx, const struct vita_ha
         return cached->second;
     }
 
-    /* R,G,B,A in memory: the IFTU's format 0x10 with the alpha ignored */
-    fb.width = ctx->width;
-    fb.height = ctx->height;
-    fb.pixel_format = DRM_FORMAT_XBGR8888;
-    fb.handles[0] = prime.handle;
-    fb.pitches[0] = vh->stride * 4;
+    if (vh->format == HAL_PIXEL_FORMAT_YCbCr_420_888) {
+        uint32_t y_stride = vh->stride;
+        uint32_t c_stride = y_stride / 2;
+        uint32_t cb_off = y_stride * vh->height;
+        uint32_t cr_off = cb_off + c_stride * ((vh->height + 1) / 2);
+
+        fb.width = vh->width;
+        fb.height = vh->height;
+        fb.pixel_format = DRM_FORMAT_YUV420;
+        fb.handles[0] = prime.handle;
+        fb.handles[1] = prime.handle;
+        fb.handles[2] = prime.handle;
+        fb.pitches[0] = y_stride;
+        fb.pitches[1] = c_stride;
+        fb.pitches[2] = c_stride;
+        fb.offsets[0] = 0;
+        fb.offsets[1] = cb_off;
+        fb.offsets[2] = cr_off;
+    } else {
+        /* R,G,B,A in memory: the IFTU's format 0x10 with the alpha ignored */
+        fb.width = ctx->width;
+        fb.height = ctx->height;
+        fb.pixel_format = DRM_FORMAT_XBGR8888;
+        fb.handles[0] = prime.handle;
+        fb.pitches[0] = vh->stride * 4;
+    }
     ret = kms_ioctl(kms->fd, DRM_IOCTL_MODE_ADDFB2, &fb);
     if (ret) {
         ALOGE("KMS: ADDFB2 of a %dx%d buffer, pitch %u: %s", vh->width, vh->height,
@@ -565,9 +588,9 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
     ctx->validated_vh = nullptr;
     ctx->validated_fb = 0;
     uint32_t objs[2] = { kms->plane_id, kms->crtc_id };
-    uint32_t count_props[2] = { acquire_fence >= 0 ? 2u : 1u, 1 };
-    uint32_t props[3];
-    uint64_t values[3];
+    uint32_t count_props[2] = { acquire_fence >= 0 ? 4u : 3u, 1 };
+    uint32_t props[5];
+    uint64_t values[5];
     int32_t out_fence = -1;
     unsigned int n = 0;
     int ret;
@@ -578,6 +601,10 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
         kms_destroy_boot_buffers(kms);
     props[n] = kms->prop_fb_id;
     values[n++] = fb_id;
+    props[n] = kms->prop_src_w;
+    values[n++] = (uint64_t)vh->width << 16;
+    props[n] = kms->prop_src_h;
+    values[n++] = (uint64_t)vh->height << 16;
     if (acquire_fence >= 0) {
         props[n] = kms->prop_in_fence;
         values[n++] = (uint64_t)acquire_fence;
@@ -1274,17 +1301,25 @@ static int32_t hwc2_validate_display(hwc2_device_t *dev, hwc2_display_t display,
         ctx->device_bypass &&
         single->blend == HWC2_BLEND_MODE_NONE && single->plane_alpha == 1.0f &&
         single->transform == 0 &&
-        (single->dataspace == HAL_DATASPACE_UNKNOWN || single->dataspace == HAL_DATASPACE_SRGB ||
-         single->dataspace == HAL_DATASPACE_SRGB_LINEAR) &&
         single->display_frame.left == 0 && single->display_frame.top == 0 &&
         single->display_frame.right == (int32_t)ctx->width &&
         single->display_frame.bottom == (int32_t)ctx->height &&
         visible_covers_screen(ctx, single)) {
         const struct vita_handle *vh = vita_handle(single->buffer);
+        bool rgb_ok = vh &&
+            (vh->format == HAL_PIXEL_FORMAT_RGBA_8888 ||
+             vh->format == HAL_PIXEL_FORMAT_RGBX_8888) &&
+            (single->dataspace == HAL_DATASPACE_UNKNOWN ||
+             single->dataspace == HAL_DATASPACE_SRGB ||
+             single->dataspace == HAL_DATASPACE_SRGB_LINEAR) &&
+            vh->width == (int)ctx->width && vh->height == (int)ctx->height;
+        bool yuv_ok = vh &&
+            vh->format == HAL_PIXEL_FORMAT_YCbCr_420_888 &&
+            (vh->width & 15) == 0 && (vh->height & 1) == 0 &&
+            vh->width >= 16 && vh->height >= 16 &&
+            vh->stride == ((vh->width + 31) & ~31);
 
-        if (vh && (vh->format == HAL_PIXEL_FORMAT_RGBA_8888 ||
-                   vh->format == HAL_PIXEL_FORMAT_RGBX_8888) &&
-            vh->width == (int)ctx->width && vh->height == (int)ctx->height &&
+        if ((rgb_ok || yuv_ok) &&
             single->source_crop.left == 0.0f && single->source_crop.top == 0.0f &&
             single->source_crop.right == (float)vh->width &&
             single->source_crop.bottom == (float)vh->height) {
