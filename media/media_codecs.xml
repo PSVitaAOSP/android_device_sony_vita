@@ -100,6 +100,16 @@
             <Limit name="alignment" value="16x16" />
             <Limit name="bitrate" range="1-128000" />
         </MediaCodec>
+        <MediaCodec name="OMX.sony.vita.avc.encoder" type="video/avc">
+            <!-- Venezia hardware H.264 encoder: Baseline/Main up to Level 4.1, 64x64 to 1920x1088 -->
+            <Limit name="size" min="64x64" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Limit name="block-size" value="16x16" />
+            <Limit name="block-count" range="16-8160" />
+            <Limit name="blocks-per-second" range="1-245760" />
+            <Limit name="bitrate" range="32000-20000000" />
+            <Feature name="bitrate-modes" value="VBR" />
+        </MediaCodec>
         <MediaCodec name="OMX.google.h264.encoder" type="video/avc">
             <!-- profiles and levels:  ProfileBaseline : Level3 -->
             <Limit name="size" min="16x16" max="1808x1808" />

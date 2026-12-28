@@ -15,6 +15,7 @@
 
 #include "VipAvcDecoder.h"
 #include "VnzAudioDecoder.h"
+#include "VnzAvcEncoder.h"
 
 namespace android {
 
@@ -27,6 +28,16 @@ struct VitaOMXPlugin : public OMXPluginBase {
             OMX_ERRORTYPE err = codec->initCheck();
             if (err != OMX_ErrorNone) {
                 return err;
+            }
+            codec->incStrong(this);
+            return OMX_ErrorNone;
+        }
+        if (!strcmp(name, kVnzAvcEncoderName)) {
+            OMX_ERRORTYPE err = OMX_ErrorNone;
+            sp<SoftOMXComponent> codec =
+                createVnzAvcEncoder(name, callbacks, appData, component, &err);
+            if (err != OMX_ErrorNone || codec == NULL) {
+                return err != OMX_ErrorNone ? err : OMX_ErrorUndefined;
             }
             codec->incStrong(this);
             return OMX_ErrorNone;
@@ -55,6 +66,7 @@ struct VitaOMXPlugin : public OMXPluginBase {
     virtual OMX_ERRORTYPE enumerateComponents(OMX_STRING name, size_t size, OMX_U32 index) {
         static const char *const kNames[] = {
             VipAvcDecoder::kName, VnzAudioDecoder::kMp3Name, VnzAudioDecoder::kAacName,
+            kVnzAvcEncoderName,
         };
         if (index >= sizeof(kNames) / sizeof(kNames[0])) {
             return OMX_ErrorNoMore;
@@ -71,6 +83,8 @@ struct VitaOMXPlugin : public OMXPluginBase {
             roles->push(String8(VnzAudioDecoder::kMp3Role));
         } else if (!strcmp(name, VnzAudioDecoder::kAacName)) {
             roles->push(String8(VnzAudioDecoder::kAacRole));
+        } else if (!strcmp(name, kVnzAvcEncoderName)) {
+            roles->push(String8(kVnzAvcEncoderRole));
         } else {
             return OMX_ErrorInvalidComponentName;
         }

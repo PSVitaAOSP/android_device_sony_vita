@@ -8,7 +8,8 @@ LOCAL_SRC_FILES := \
     VipAvcDecoder.cpp \
     VipVideoDecoder.cpp \
     VipSimpleComponent.cpp \
-    VnzAudioDecoder.cpp
+    VnzAudioDecoder.cpp \
+    VnzAvcEncoder.cpp
 LOCAL_C_INCLUDES := \
     $(LOCAL_PATH)/../../gralloc \
     $(LOCAL_PATH)/../include \
