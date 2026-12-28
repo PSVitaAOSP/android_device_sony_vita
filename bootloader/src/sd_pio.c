@@ -196,13 +196,15 @@ static void host_bring_up(void)
 
 int sd_init(void)
 {
-	uint32_t r[4], ocr, start, csd_structure;
+	uint32_t r[4], ocr, start, csd_structure, pstate;
+	uint8_t cd_test = 0;
 	int v2;
 
 	memset(&card, 0, sizeof(card));
 	syscon_short_command_write(SYSCON_SD_POWER, 1, 1);
 	write32(read32(MISC_GAME_CARD) & ~1u, MISC_GAME_CARD);
 	dmb();
+	wait_us(50000);	/* let the 3.3 V slot rail and card-detect switch settle */
 	host_bring_up();
 
 	start = read32(SYSTIME_LO);
@@ -215,11 +217,15 @@ int sd_init(void)
 	}
 	wr8(14, SDHCI_TIMEOUT_CONTROL);
 	start = read32(SYSTIME_LO);
-	while (!(rd32(SDHCI_PRESENT_STATE) & SDHCI_CARD_STATE_STABLE) && !timed_out(start))
-		;
-	if (!(rd32(SDHCI_PRESENT_STATE) & SDHCI_CARD_PRESENT)) {
-		LOG("SD card: no card in the game card slot\n");
-		return -1;
+	do {
+		pstate = rd32(SDHCI_PRESENT_STATE);
+		if ((pstate & (SDHCI_CARD_STATE_STABLE | SDHCI_CARD_PRESENT)) ==
+		    (SDHCI_CARD_STATE_STABLE | SDHCI_CARD_PRESENT))
+			break;
+	} while (!timed_out(start));
+	if (!(pstate & SDHCI_CARD_PRESENT)) {
+		LOG("SD card: PRESENT_STATE 0x%08X (no CD, forcing CD test)\n", pstate);
+		cd_test = SDHCI_CTRL_CD_TEST_INS | SDHCI_CTRL_CD_TEST;
 	}
 	/* status bits without interrupts: this loader polls */
 	wr32(0, SDHCI_SIGNAL_ENABLE);
@@ -227,12 +233,12 @@ int sd_init(void)
 	     SDHCI_INT_SPACE_AVAIL | SDHCI_INT_ERROR_MASK, SDHCI_INT_ENABLE);
 	wr32(SDHCI_INT_ALL_MASK, SDHCI_INT_STATUS);
 
+	wr8(cd_test, SDHCI_HOST_CONTROL);
 	wr8(SDHCI_POWER_330, SDHCI_POWER_CONTROL);
 	wr8(SDHCI_POWER_330 | SDHCI_POWER_ON, SDHCI_POWER_CONTROL);
-	wr8(0, SDHCI_HOST_CONTROL);
 	if (set_clock(SD_CLOCK_DIV_INIT))
 		return -1;
-	wait_us(1000);	/* the 74 clocks the card needs after power-up */
+	wait_us(10000);	/* power-up ramp and >=74 clocks */
 
 	if (sd_cmd(MMC_CMD_GO_IDLE_STATE, 0, MMC_RSP_NONE, 0, NULL))
 		return -1;
