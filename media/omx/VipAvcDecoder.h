@@ -84,6 +84,7 @@ private:
     pthread_mutex_t mPollLock;
     pthread_cond_t mPollCond;
     bool mPollExit;
+    bool mPollIdle;
     bool mEventPending;
     short mPollEvents;          // what the poll thread waits for
     unsigned mGeneration;       // the queues changed

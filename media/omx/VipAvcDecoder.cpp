@@ -128,6 +128,7 @@ VipAvcDecoder::VipAvcDecoder(
       mCapStride(0),
       mThreadStarted(false),
       mPollExit(false),
+      mPollIdle(false),
       mEventPending(false),
       mPollEvents(POLLPRI),
       mGeneration(0) {
@@ -217,17 +218,16 @@ void *VipAvcDecoder::pollThread(void *me) {
  */
 void VipAvcDecoder::pollLoop() {
     unsigned idleAt = 0;
-    bool idle = false;
 
     pthread_mutex_lock(&mPollLock);
     for (;;) {
-        while (!mPollExit && (mEventPending || (idle && idleAt == mGeneration))) {
+        while (!mPollExit && (mEventPending || (mPollIdle && idleAt == mGeneration))) {
             pthread_cond_wait(&mPollCond, &mPollLock);
         }
         if (mPollExit) {
             break;
         }
-        idle = false;
+        mPollIdle = false;
         unsigned generation = mGeneration;
         struct pollfd p[2] = {
             { mFd, mPollEvents, 0 },
@@ -254,7 +254,7 @@ void VipAvcDecoder::pollLoop() {
             mEventPending = true;
             postDriverEvent();
         } else if (p[0].revents & POLLERR) {
-            idle = true;
+            mPollIdle = true;
             idleAt = generation;
         }
     }
@@ -262,13 +262,14 @@ void VipAvcDecoder::pollLoop() {
 }
 
 /*
- * What the driver can still report: OUTPUT buffers back while some are queued, pictures until
- * CAPTURE's LAST buffer (V4L2 reports POLLIN for good after it), events always.
+ * What the driver can still report: OUTPUT buffers back only when all are queued
+ * (reclaimOutput() already drains completed OUTPUT buffers on onQueueFilled() and POLLIN),
+ * pictures until CAPTURE's LAST buffer (V4L2 reports POLLIN for good after it), events always.
  */
 short VipAvcDecoder::pollEvents() const {
     short events = POLLPRI;
 
-    if (mOutQueued) {
+    if (mOutQueued && mOutFree.isEmpty()) {
         events |= POLLOUT;
     }
     if (mCaptureOn && !mCapDone) {
@@ -277,14 +278,20 @@ short VipAvcDecoder::pollEvents() const {
     return events;
 }
 
-/* the queues may have changed: the poll thread looks again */
+/* the queues may have changed: wake the poll thread only if its mask changed or it went idle */
 void VipAvcDecoder::rearm() {
     pthread_mutex_lock(&mPollLock);
-    mPollEvents = pollEvents();
+    short ev = pollEvents();
+    bool needWake = (ev != mPollEvents) || mPollIdle;
+    mPollEvents = ev;
     mGeneration++;
-    pthread_cond_signal(&mPollCond);
+    if (needWake) {
+        pthread_cond_signal(&mPollCond);
+    }
     pthread_mutex_unlock(&mPollLock);
-    wake();
+    if (needWake) {
+        wake();
+    }
 }
 
 /* the poll thread leaves poll(); a full pipe has a wake pending already */
