@@ -70,12 +70,29 @@
 #define IFTU1_PLANE(plane)	(0xE5030000 + (plane) * 0x1000)
 #define IFTU1_PLANE_CFG(plane, cfg)	(IFTU1_PLANE(plane) + 0x200 + (cfg) * 0x100)
 #define IFTU_PLANE_INT_STATUS	0x040	/* the ISR acks with 0 */
+#define IFTU_PLANE_KICK		0x050
+#define IFTU_PLANE_INT_ENABLE	0x058
+#define IFTU_PLANE_BG0		0x080
+#define IFTU_PLANE_BG1		0x084
+#define IFTU_PLANE_BG2		0x088
 #define IFTU_PLANE_ALPHA	0x08C
 #define IFTU_PLANE_OPAQUE	0x0A0
 #define IFTU_PLANE_180		0x180	/* ksceIftuEnable writes 1 */
 #define IFTU_MERGE_ADD		2	/* SceDisplay's merge setting on the HDMI head */
+#define IFTU_CFG_PADDR0		0x00
+#define IFTU_CFG_PADDR1		0x04
+#define IFTU_CFG_PADDR2		0x08
+#define IFTU_CFG_UNK20		0x20
+#define IFTU_CFG_LEFTOVER	0x54
+#define IFTU_CFG_CHROMA_ALIGN	0x58
+#define IFTU_CFG_PAD_TOP	0x60
+#define IFTU_CFG_PAD_BOT	0x64
+#define IFTU_CFG_PAD_LEFT	0x68
+#define IFTU_CFG_PAD_RIGHT	0x6C
 #define IFTU_CFG_SRC_W		0xC0	/* source step per output pixel, 16.16 */
 #define IFTU_CFG_SRC_H		0xC4
+#define IFTU_CFG_PHASE_X	0xD0
+#define IFTU_CFG_PHASE_Y	0xD4
 
 /* The Vita OS's system time: long-range timer 5, 1 MHz, still running */
 #define SYSTIME_LO		0xE20B6000
@@ -163,9 +180,19 @@ static const struct iftu_csc_params csc0 = {
 	}
 };
 
-static const struct iftu_csc_params csc1 = {
-	0x40, 0x40, 0x3AC,
-	0x40, 0x3AC, 0x40,
+static const struct iftu_csc_params csc1_a = {
+	0, 0, 0x3AC,
+	0, 0x3AC, 0,
+	{
+		{ 0x1B7,     0,     0 },
+		{     0, 0x1B7,     0 },
+		{     0,     0, 0x1B7 },
+	}
+};
+
+static const struct iftu_csc_params csc1_b = {
+	0x40,  0x40, 0x3AC,
+	0x40, 0x3AC,  0x40,
 	{
 		{ 0x1B7,     0,     0 },
 		{     0, 0x1B7,     0 },
@@ -243,22 +270,47 @@ static void iftu1_mirror(uint32_t fb, uint32_t width, uint32_t height)
 	 * counter at 544, plane B interrupt status 0x200 (2026-09-24).
 	 */
 	for (plane = IFTU_PLANE_A; plane <= IFTU_PLANE_B; plane++) {
+		uintptr_t p = IFTU1_PLANE(plane);
+
+		write32(0, p + IFTU_PLANE_INT_ENABLE);
+		write32(0, p + IFTU_PLANE_KICK);
+		write32(0, p + IFTU_PLANE_INT_STATUS);
+		write32(1, p + IFTU_PLANE_180);
 		iftu_plane_set_csc0(IFTU_BUS_HDMI, plane, &csc0);
-		iftu_plane_set_csc1(IFTU_BUS_HDMI, plane, &csc1);
+		iftu_plane_set_csc1(IFTU_BUS_HDMI, plane, plane == IFTU_PLANE_A ? &csc1_a : &csc1_b);
 		iftu_plane_set_csc_enabled(IFTU_BUS_HDMI, plane, true);
+		write32(0, p + IFTU_PLANE_BG0);
+		write32(0, p + IFTU_PLANE_BG1);
+		write32(0, p + IFTU_PLANE_BG2);
 		for (cfg = IFTU_PLANE_CONFIG_0; cfg <= IFTU_PLANE_CONFIG_1; cfg++) {
+			uintptr_t c = IFTU1_PLANE_CFG(plane, cfg);
+
 			/* output 1280x720 at 0,0; then the scaler step for 960x544 */
 			iftu_plane_config_set_config(IFTU_BUS_HDMI, plane, cfg, &fb_cfg,
 						     0, 0, HDMI_WIDTH, HDMI_HEIGHT);
-			write32(step_x, IFTU1_PLANE_CFG(plane, cfg) + IFTU_CFG_SRC_W);
-			write32(step_y, IFTU1_PLANE_CFG(plane, cfg) + IFTU_CFG_SRC_H);
-			if (plane == IFTU_PLANE_B)
+			write32(0, c + IFTU_CFG_PADDR1);
+			write32(0, c + IFTU_CFG_PADDR2);
+			write32(0, c + IFTU_CFG_UNK20);
+			write32(0, c + IFTU_CFG_LEFTOVER);
+			write32(0, c + IFTU_CFG_CHROMA_ALIGN);
+			write32(0, c + IFTU_CFG_PAD_TOP);
+			write32(0, c + IFTU_CFG_PAD_BOT);
+			write32(0, c + IFTU_CFG_PAD_LEFT);
+			write32(0, c + IFTU_CFG_PAD_RIGHT);
+			write32(step_x, c + IFTU_CFG_SRC_W);
+			write32(step_y, c + IFTU_CFG_SRC_H);
+			write32(0, c + IFTU_CFG_PHASE_X);
+			write32(0, c + IFTU_CFG_PHASE_Y);
+			if (plane == IFTU_PLANE_B) {
+				write32(0, c + IFTU_CFG_PADDR0);
 				iftu_plane_config_set_enabled(IFTU_BUS_HDMI, plane, cfg, false);
+			}
 		}
 	}
 	dmb();
 
 	iftu_bus_plane_config_select(IFTU_BUS_HDMI, IFTU_PLANE_A, IFTU_PLANE_CONFIG_0);
+	iftu_bus_plane_config_select(IFTU_BUS_HDMI, IFTU_PLANE_B, IFTU_PLANE_CONFIG_0);
 	/*
 	 * Blending as SceDisplay leaves the HDMI head (the Vita OS's own bring-up,
 	 * traced in the Vita QEMU emulator): plane A alpha 0xFF, plane B opaque and
@@ -270,8 +322,6 @@ static void iftu1_mirror(uint32_t fb, uint32_t width, uint32_t height)
 	write32(0, IFTU1_PLANE(0) + IFTU_PLANE_OPAQUE);
 	write32(0, IFTU1_PLANE(1) + IFTU_PLANE_ALPHA);
 	write32(1, IFTU1_PLANE(1) + IFTU_PLANE_OPAQUE);
-	write32(1, IFTU1_PLANE(0) + IFTU_PLANE_180);
-	write32(1, IFTU1_PLANE(1) + IFTU_PLANE_180);
 	iftu_bus_alpha_blending_control(IFTU_BUS_HDMI, IFTU_MERGE_ADD);
 	iftu_bus_enable(IFTU_BUS_HDMI);
 	/*

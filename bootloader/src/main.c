@@ -965,15 +965,20 @@ static int patch_memory(void *fdt, const struct sysroot_buffer *sysroot)
 static int patch_display(void *fdt)
 {
 	fdt32_t steps[2] = { cpu_to_fdt32(hdmi_step[0]), cpu_to_fdt32(hdmi_step[1]) };
-	int node;
+	int node, err;
 
+	node = fdt_node_offset_by_compatible(fdt, -1, "sony,vita-display");
+	if (node >= 0 && display_up) {
+		err = fdt_setprop(fdt, node, "sony,iftu-clean", NULL, 0);
+		if (err)
+			return err;
+	}
 	if (sysroot_model_is_dolce())
 		return 0;
 	if (!hdmi_up) {
 		node = fdt_node_offset_by_compatible(fdt, -1, "adi,adv7533");
 		return node < 0 ? 0 : fdt_setprop_string(fdt, node, "status", "disabled");
 	}
-	node = fdt_node_offset_by_compatible(fdt, -1, "sony,vita-display");
 	if (node < 0)
 		return node;
 	return fdt_setprop(fdt, node, "sony,hdmi-mirror", steps, sizeof(steps));
@@ -1692,6 +1697,8 @@ static int uboot_info_build(const struct sysroot_buffer *sysroot, uint32_t ram_b
 		err = err ? err : fdt_property_string(fdt, "vita,compatible", compat);
 	if (periphclk)
 		err = err ? err : fdt_property_u32(fdt, "vita,periphclk", periphclk);
+	if (display_up)
+		err = err ? err : fdt_property(fdt, "vita,iftu-clean", NULL, 0);
 	if (hdmi_up) {
 		fdt32_t steps[2] = { cpu_to_fdt32(hdmi_step[0]), cpu_to_fdt32(hdmi_step[1]) };
 
