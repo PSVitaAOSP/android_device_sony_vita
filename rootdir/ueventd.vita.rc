@@ -1,0 +1,37 @@
+# PlayStation Vita ueventd rules (/vendor/ueventd.rc)
+
+# vita-display's fbdev emulation (recovery, the console)
+/dev/graphics/fb*         0660   system     graphics
+/dev/fb*                  0660   system     graphics
+
+# Card files mapped by the boot loader (vita-msif on the memory card,
+# vita_sd_disks on an SD card): vitaemmc holds the partitions, vitasdcard is vold's
+/dev/block/vitaemmc*      0600   root       root
+/dev/block/vitasdcard*    0600   root       root
+/dev/block/msblk*         0600   root       root
+
+# Syscon-backed RTC
+/dev/rtc0                 0640   system     system
+
+# zram
+/dev/block/zram*          0660   root       system
+
+# vita-motion's accelerometer and gyroscope for sensors.vita, which sets them up
+/dev/iio:device*          0660   system     system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* buffer/enable 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* buffer/length 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* sampling_frequency 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* current_timestamp_clock 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_timestamp_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_accel_x_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_accel_y_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_accel_z_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_anglvel_x_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_anglvel_y_en 0664 system system
+/sys/devices/platform/soc/e0a10000.motion/iio:device* scan_elements/in_anglvel_z_en 0664 system system
+
+# vita-camera's capture nodes for the camera HAL (camera provider: cameraserver, group camera)
+/dev/video*               0660   system     camera
+
+# vita-venezia's audio decoders for libstagefrighthw (mediacodec, which is in group camera)
+/dev/vita-venezia         0660   system     camera

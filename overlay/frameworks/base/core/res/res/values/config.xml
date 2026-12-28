@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    PlayStation Vita framework overlay
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- No ambient light sensor -->
+    <bool name="config_automatic_brightness_available">false</bool>
+
+    <!-- Tablet-sized landscape panel (960x544 OLED/LCD, 1280x720 PSTV) -->
+    <integer name="config_defaultUiModeType">1</integer>
+    <bool name="config_allowAllRotations">false</bool>
+    <integer name="config_lidOpenRotation">0</integer>
+
+    <!-- No telephony, no mobile data -->
+    <bool name="config_voice_capable">false</bool>
+    <bool name="config_sms_capable">false</bool>
+
+    <!-- Go: disable animated wallpaper and heavy background features -->
+    <bool name="config_enableWallpaperService">true</bool>
+    <bool name="config_dozeAfterScreenOff">false</bool>
+
+    <!-- The headphone jack is a switch of the Syscon button device (SW_HEADPHONE_INSERT) -->
+    <bool name="config_useDevInputEventForAudioJack">true</bool>
+
+    <!-- The Syscon buttons are not mapped to Android keys yet: keep a navbar -->
+    <bool name="config_showNavigationBar">true</bool>
+
+    <!-- SQLite in WAL mode: sync the WAL only at checkpoints (NORMAL) rather
+         than on every commit (FULL). WAL stays consistent after a power
+         loss; only the last transactions before it can be rolled back. Saves
+         an fsync per commit. -->
+    <string name="db_wal_sync_mode" translatable="false">NORMAL</string>
+</resources>

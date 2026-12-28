@@ -1,0 +1,4 @@
+# Sony's firmware comes from the console at boot: nothing under firmware/ is ever committed
+firmware/
+__pycache__/
+chromium/MonochromePublic.apk

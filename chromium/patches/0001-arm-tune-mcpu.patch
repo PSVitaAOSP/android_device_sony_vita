@@ -1,0 +1,16 @@
+From: PS Vita Chromium Port
+Subject: [PATCH] build: pass -mcpu from arm_tune on 32-bit ARM
+
+Clang ignores -mtune for 32-bit ARM (leaving target-cpu as "generic").
+Pass -mcpu=$arm_tune in both cflags and ldflags so codegen and ThinLTO
+target Cortex-A9 directly.
+
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -1266,7 +1266,9 @@
+       if (arm_tune != "") {
+-        cflags += [ "-mtune=$arm_tune" ]
++        # clang ignores -mtune for 32-bit ARM (target-cpu stays "generic")
++        cflags += [ "-mcpu=$arm_tune" ]
++        ldflags += [ "-mcpu=$arm_tune" ]
+       }

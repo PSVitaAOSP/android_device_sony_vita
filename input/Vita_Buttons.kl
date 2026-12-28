@@ -1,0 +1,36 @@
+# PlayStation Vita buttons and sticks (kernel: vita-buttons, "Vita Buttons").
+# The face buttons use the positional gamepad codes: cross BTN_SOUTH, circle
+# BTN_EAST, square BTN_WEST, triangle BTN_NORTH. Android's A/B/X/Y follow
+# the same positions (A bottom, B right, X left, Y top). Generic.kcm makes
+# BUTTON_B fall back to BACK, BUTTON_A and BUTTON_START to DPAD_CENTER and
+# BUTTON_SELECT to MENU.
+
+key 0x220   DPAD_UP
+key 0x221   DPAD_DOWN
+key 0x222   DPAD_LEFT
+key 0x223   DPAD_RIGHT
+
+key 0x130   BUTTON_A
+key 0x131   BUTTON_B
+key 0x134   BUTTON_X
+key 0x133   BUTTON_Y
+
+key 0x136   BUTTON_L1
+key 0x137   BUTTON_R1
+key 0x13a   BUTTON_SELECT
+key 0x13b   BUTTON_START
+
+# PS button
+key 172     HOME
+key 114     VOLUME_DOWN
+key 115     VOLUME_UP
+key 116     POWER
+# a resume the screen should come on for (vita-buttons reads the wakeup factor)
+key 143     WAKEUP
+
+# Left stick ABS_X/ABS_Y, right stick ABS_RX/ABS_RY, reported as Android's
+# usual right-stick axes Z/RZ.
+axis 0x00   X
+axis 0x01   Y
+axis 0x03   Z
+axis 0x04   RZ

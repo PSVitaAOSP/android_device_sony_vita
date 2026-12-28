@@ -1,0 +1,45 @@
+# The recovery's USB gadget: adb over FunctionFS on the multi-connector port, with the
+# IDs of Android's gadget (init.vita.usb.rc): Google's adb device.
+on fs
+    mount configfs none /config
+    mkdir /config/usb_gadget/g1 0770
+    write /config/usb_gadget/g1/idVendor 0x18D1
+    write /config/usb_gadget/g1/idProduct 0x4EE7
+    write /config/usb_gadget/g1/bcdDevice 0x0100
+    write /config/usb_gadget/g1/bcdUSB 0x0200
+    mkdir /config/usb_gadget/g1/strings/0x409 0770
+    write /config/usb_gadget/g1/strings/0x409/serialnumber ${ro.serialno}
+    write /config/usb_gadget/g1/strings/0x409/manufacturer Sony
+    write /config/usb_gadget/g1/strings/0x409/product "PlayStation Vita"
+    mkdir /config/usb_gadget/g1/functions/ffs.adb
+    mkdir /config/usb_gadget/g1/configs/b.1 0770
+    mkdir /config/usb_gadget/g1/configs/b.1/strings/0x409 0770
+    write /config/usb_gadget/g1/configs/b.1/strings/0x409/configuration "adb"
+    write /config/usb_gadget/g1/configs/b.1/MaxPower 500
+    symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
+    mkdir /dev/usb-ffs 0770 shell shell
+    mkdir /dev/usb-ffs/adb 0770 shell shell
+    mount functionfs adb /dev/usb-ffs/adb uid=2000,gid=2000
+    setprop sys.usb.configfs 1
+
+on boot
+    setprop sys.usb.config adb
+
+# fbcon (console=tty0 in cmdline.txt) draws the kernel log on the framebuffer TWRP draws on
+service fbcon_off /sbin/sh -c "for c in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $$c/name && echo 0 > $$c/bind; done"
+    oneshot
+    disabled
+    seclabel u:r:recovery:s0
+
+on fs
+    start fbcon_off
+
+on property:sys.usb.config=adb
+    start adbd
+
+on property:sys.usb.ffs.ready=1
+    write /config/usb_gadget/g1/UDC "e40d0000.usb"
+
+on property:sys.usb.config=none
+    stop adbd
+    write /config/usb_gadget/g1/UDC "none"

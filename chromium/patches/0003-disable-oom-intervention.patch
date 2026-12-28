@@ -1,0 +1,16 @@
+From: PS Vita Chromium Port
+Subject: [PATCH] chrome: disable OomIntervention by default
+
+On a 512 MB device, OomIntervention fires at 14% of RAM (~69 MB renderer
+private footprint including zram swap), purging V8 contexts and permanently
+pausing pages such as Speedometer, YouTube, and Reddit. Disabling it lets
+the Android low-memory killer reclaim tabs cleanly instead.
+
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -1000,5 +1000,5 @@
+ // Enables or disables the OOM intervention.
+ BASE_FEATURE(kOomIntervention,
+              "OomIntervention",
+-             base::FEATURE_ENABLED_BY_DEFAULT);
++             base::FEATURE_DISABLED_BY_DEFAULT);

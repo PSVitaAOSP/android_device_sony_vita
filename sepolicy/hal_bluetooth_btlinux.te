@@ -1,0 +1,13 @@
+# android.hardware.bluetooth@1.0-service.btlinux: the Bluetooth HAL over the
+# kernel's HCI user channel (hci0 from btmrvl_sdio). From
+# system/bt/vendor_libs/linux/sepolicy, with the executable in /vendor
+# (vendor_file_type, required for vendor domains since Treble).
+type hal_bluetooth_btlinux, domain;
+type hal_bluetooth_btlinux_exec, exec_type, vendor_file_type, file_type;
+
+hal_server_domain(hal_bluetooth_btlinux, hal_bluetooth)
+init_daemon_domain(hal_bluetooth_btlinux)
+
+allow hal_bluetooth_btlinux self:socket { create bind read write };
+allow hal_bluetooth_btlinux self:bluetooth_socket { create bind read write };
+allow hal_bluetooth_btlinux self:capability net_admin;

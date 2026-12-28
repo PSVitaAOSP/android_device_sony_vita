@@ -1,0 +1,12 @@
+MonochromePublic.apk (not in git, 203 MB) is the Chromium build README items 29 and 42
+describe: 138.0.7204.310, branch vita-138b at 18515516e9 (V8 d175d033), args.gn
+
+    import("//out/common.gni")
+    chrome_pgo_phase = 2
+    pgo_data_path = "//out/pgo/vita.profdata"
+
+(the profiles of item 29's training, merged with equal weights), out/Vita-PGO/apks/.
+sha256 78226bb8081ded347efe214ea7bcff8cd624983fcedabcb0241485be90fc5cb5.
+
+Copy it here; the build stops without it (chromium/Android.mk). Speedometer 3.1 on the
+DevKit: 0.475 (README item 29).

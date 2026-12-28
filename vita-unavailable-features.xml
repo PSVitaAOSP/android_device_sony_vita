@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Features the Vita's build declares (tablet_core_hardware.xml, Lineage's sdk) and does
+     not want: SystemServer and LineageSystemServer start no service for them. -->
+<permissions>
+    <unavailable-feature name="android.software.app_widgets" />
+    <unavailable-feature name="android.software.backup" />
+    <unavailable-feature name="android.software.print" />
+    <unavailable-feature name="android.software.companion_device_setup" />
+    <unavailable-feature name="android.software.autofill" />
+    <unavailable-feature name="android.software.managed_users" />
+    <unavailable-feature name="android.software.picture_in_picture" />
+    <unavailable-feature name="android.software.live_wallpaper" />
+    <unavailable-feature name="android.software.sip" />
+    <unavailable-feature name="android.software.sip.voip" />
+    <unavailable-feature name="org.lineageos.livedisplay" />
+    <unavailable-feature name="org.lineageos.weather" />
+    <unavailable-feature name="org.lineageos.profiles" />
+</permissions>

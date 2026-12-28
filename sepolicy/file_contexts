@@ -1,0 +1,40 @@
+# PlayStation Vita
+#
+# The partitions are those of vitaemmc, ux0:data/android/emmc.img mapped by the
+# boot loader, under the vita,disks device on either card. The policy runs
+# permissive for now (androidboot.selinux=permissive), these labels are the
+# groundwork for enforcing mode.
+
+/dev/block/platform/disks/by-name/boot          u:object_r:boot_block_device:s0
+/dev/block/platform/disks/by-name/system        u:object_r:system_block_device:s0
+/dev/block/platform/disks/by-name/vendor        u:object_r:system_block_device:s0
+/dev/block/platform/disks/by-name/userdata      u:object_r:userdata_block_device:s0
+/dev/block/platform/disks/by-name/cache         u:object_r:cache_block_device:s0
+/dev/block/zram0             u:object_r:swap_block_device:s0
+/dev/block/vitaemmc          u:object_r:vita_mc_block_device:s0
+/dev/block/msblk[0-9]+(p[0-9]+)?  u:object_r:vita_mc_block_device:s0
+/dev/block/mmcblk[0-9]+(p[0-9]+)? u:object_r:vita_mc_block_device:s0
+
+# Framebuffer
+/dev/graphics/fb[0-9]+       u:object_r:graphics_device:s0
+/dev/fb[0-9]+                u:object_r:graphics_device:s0
+
+# Same-process HALs: SwiftShader GLES and gralloc
+/vendor/lib/libEGL_swiftshader\.so          u:object_r:same_process_hal_file:s0
+/vendor/lib/libGLESv1_CM_swiftshader\.so    u:object_r:same_process_hal_file:s0
+/vendor/lib/libGLESv2_swiftshader\.so       u:object_r:same_process_hal_file:s0
+/vendor/lib/hw/gralloc\.default\.so         u:object_r:same_process_hal_file:s0
+# Mesa: /vendor/lib/egl is labelled by the platform policy; these are what
+# libEGL_mesa and libGLESv*_mesa load from /vendor/lib
+/vendor/lib/libgallium_dri\.so             u:object_r:same_process_hal_file:s0
+/vendor/lib/libdrm\.so                     u:object_r:same_process_hal_file:s0
+
+# Bluetooth HAL over the HCI user channel (system/bt/vendor_libs/linux)
+/vendor/bin/hw/android\.hardware\.bluetooth@1\.0-service\.btlinux  u:object_r:hal_bluetooth_btlinux_exec:s0
+
+# wpa_supplicant's global control socket for mlan0 (the mwifiex interface)
+/dev/socket/wpa_mlan[0-9]    u:object_r:wpa_socket:s0
+
+# TWRP requires the file_contexts.bin module, which installs into the root directory: with
+# the system image as the root it needs a label there.
+/file_contexts\.bin    u:object_r:file_contexts_file:s0

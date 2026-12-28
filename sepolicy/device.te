@@ -1,0 +1,3 @@
+# Memory card (vita-msif) and SD host block devices that are not a named
+# partition: only the kernel and vold's tools touch them.
+type vita_mc_block_device, dev_type;

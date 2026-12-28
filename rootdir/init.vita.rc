@@ -1,0 +1,98 @@
+# PlayStation Vita vendor init script
+# (/vendor/etc/init/hw/init.vita.rc, imported by /init.rc for
+# ro.hardware=vita)
+
+import /vendor/etc/init/hw/init.vita.usb.rc
+
+on early-init
+    # debugfs, and with it tracefs (the kernel mounts it at debug/tracing,
+    # where 8.1's libcutils opens trace_marker when a process starts), for
+    # atrace and the drivers' debug files; no 8.1 init.rc mounts it
+    mount debugfs debugfs /sys/kernel/debug mode=755
+
+on init
+    # 4x Cortex-A9: no big.LITTLE, one cpuset for everything but background
+    write /dev/cpuset/foreground/cpus 0-3
+    write /dev/cpuset/foreground/mems 0
+    write /dev/cpuset/background/cpus 0
+    write /dev/cpuset/background/mems 0
+    write /dev/cpuset/system-background/cpus 0-1
+    write /dev/cpuset/system-background/mems 0
+    write /dev/cpuset/top-app/cpus 0-3
+    write /dev/cpuset/top-app/mems 0
+
+    # Primary storage is emulated on /data/media (FUSE: no sdcardfs in the
+    # 7.3 kernel); vold mounts ux0:data/android/sdcard (vitasdcard) as portable
+    # storage. SD cards in the game card slot (SceSdif1, SD2Vita) are not
+    # given to vold yet.
+
+on fs
+    # system is the root file system and the first stage mounted vendor
+    # (device tree fstab); mount_all only handles /data and /cache.
+    mount_all /vendor/etc/fstab.vita
+    write /sys/block/zram0/algorithm_params "algo=zstd level=1"
+    swapon_all /vendor/etc/fstab.vita
+
+on post-fs
+    # zram / swap tuning for 512 MiB
+    write /proc/sys/vm/swappiness 100
+    write /proc/sys/vm/page-cluster 0
+    write /proc/sys/vm/dirty_background_ratio 5
+    write /proc/sys/vm/dirty_ratio 10
+    # Compile seccomp-BPF filters (Chromium renderers/compositor) to native ARM32
+    write /proc/sys/net/core/bpf_jit_enable 1
+
+on post-fs-data
+    mkdir /data/vendor 0771 system system
+    # before zygote and system_server read /system
+    exec - root root -- /vendor/bin/init.vita.overlayfs.sh
+
+on early-boot
+    # lights.vita (system) opens it when the light HAL starts, in boot's class_start hal
+    chown system system /sys/class/backlight/vita-panel/brightness
+    # power.vita (system) raises the CPUs' and the GPU's lowest clocks while the UI is in use
+    chown system system /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq
+    chown system system /sys/class/devfreq/e8400000.gpu/min_freq
+
+on boot
+    # Syscon buttons ("Vita Buttons") and the front and rear touch panels are
+    # input devices; /vendor/usr/{keylayout,idc} configure them.
+    # fb0 is vita-display's fbdev emulation (the kernel console) until
+    # hwcomposer takes the head: keep it unblanked.
+    write /sys/class/graphics/fb0/blank 0
+
+# Wi-Fi: mwifiex_sdio (Marvell 88W8787 on SceSdif2) names its station
+# interface mlan0 (wifi.interface in device.mk). There is no vendor Wi-Fi HAL:
+# the driver is built in, and the framework runs wificond and this supplicant
+# without one. hostapd (soft AP) comes with its own init script.
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
+        -imlan0 -Dnl80211 -c/data/misc/wifi/wpa_supplicant.conf \
+        -I/vendor/etc/wifi/wpa_supplicant_overlay.conf \
+        -O/data/misc/wifi/sockets \
+        -e/data/misc/wifi/entropy.bin -g@android:wpa_mlan0
+    interface android.hardware.wifi.supplicant@1.0::ISupplicant default
+    socket wpa_mlan0 dgram 660 wifi wifi
+    class main
+    disabled
+    oneshot
+
+# Debuggable builds copy crash/error logcat into the kernel log (info-level spam
+# saturates 115200-baud UART1 and costs ~13% of a core in nbcon_kthread_func).
+service logcat_kmsg /system/bin/logcat -b crash -v brief -f /dev/kmsg *:E
+    user root
+    group log
+    disabled
+
+on property:ro.debuggable=1 && property:init.svc.logd=running
+    start logcat_kmsg
+
+# fbcon shows the kernel log on the panel until SurfaceFlinger starts, then lets go of it
+# so it never draws over the boot animation or the UI. The serial console keeps the log.
+# ($$ is init's escape for a literal $.)
+service fbcon_off /system/bin/sh -c "for c in /sys/class/vtconsole/vtcon*; do grep -q 'frame buffer' $$c/name && echo 0 > $$c/bind; done"
+    user root
+    oneshot
+    disabled
+
+on property:init.svc.surfaceflinger=running
+    start fbcon_off
