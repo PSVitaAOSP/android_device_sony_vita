@@ -7,7 +7,6 @@
 # an overlayfs of its /system whose upper layer is /data/overlayfs/system, kept by a factory
 # reset; Android mounts the same once it is not empty (init.vita.overlayfs.sh).
 /system    f2fs  /dev/block/platform/disks/by-name/system    flags=display="System";canbewiped=0;wipeingui=0;overlay=/data/overlayfs/system;overlaylower=/system
-/vendor    f2fs  /dev/block/platform/disks/by-name/vendor    flags=display="Vendor";canbewiped=0;wipeingui=0;fsflags=ro
 /data      f2fs  /dev/block/platform/disks/by-name/userdata  flags=display="Data"
 /cache     ext4  /dev/block/platform/disks/by-name/cache     flags=display="Cache"
 /boot      emmc  /dev/block/platform/disks/by-name/boot      flags=display="Boot"

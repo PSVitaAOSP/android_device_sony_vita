@@ -4,12 +4,11 @@
 # or an SD card in the game card slot) to disks of that card's driver
 # (vita-msif, vita_sd_disks), children of the device "disks" whichever card it
 # is; Linux reaches nothing else on the card:
-#   ux0:data/android/emmc.img  vitaemmc    GPT: boot, system, vendor, userdata, cache,
+#   ux0:data/android/emmc.img  vitaemmc    GPT: boot, system, userdata, cache,
 #                                          recovery, misc
 #   ux0:data/android/sdcard    vitasdcard  the external storage (vold)
-# system is the root file system (root=PARTLABEL=system) and vendor is
-# mounted by the first stage from the device tree fstab, so neither is
-# listed here. misc is never mounted: libbootloader_message finds it here
+# system is the root file system (root=PARTLABEL=system) with /vendor folded
+# into /system/vendor, so neither is listed here. misc is never mounted: libbootloader_message finds it here
 # and writes the bootloader message the boot loader reads.
 #
 # userdata is f2fs with two logs: the card takes a small write in 2 to 4 ms
@@ -18,7 +17,7 @@
 # NAT areas stay within them, where ext4's journal, tables and data did not.
 #
 # <src>                                                          <mnt_point>  <type>  <mnt_flags>                                        <fs_mgr_flags>
-/dev/block/platform/disks/by-name/userdata    /data        f2fs    noatime,nodiratime,nosuid,nodev,lazytime,active_logs=2,nodiscard,background_gc=on,gc_merge,extent_cache,fsync_mode=nobarrier,inline_data,inline_dentry,flush_merge,fastboot,compress_algorithm=lz4,compress_chksum  wait,formattable
+/dev/block/platform/disks/by-name/userdata    /data        f2fs    noatime,nodiratime,nosuid,nodev,lazytime,active_logs=2,nodiscard,background_gc=on,gc_merge,extent_cache,fsync_mode=nobarrier,inline_data,inline_dentry,flush_merge,fastboot  wait,formattable
 /dev/block/platform/disks/by-name/cache       /cache       ext4    noatime,nosuid,nodev,noauto_da_alloc               wait,formattable
 /dev/block/platform/disks/by-name/misc        /misc        emmc    defaults                                           defaults
 /devices/platform/disks/block/vitasdcard      auto         auto    defaults                                           voldmanaged=sdcard1:auto
