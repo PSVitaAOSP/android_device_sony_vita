@@ -111,6 +111,8 @@ struct vita_plane_b {
     uint32_t fb_id;
     int acquire_fence;
     uint64_t blend_mode;
+    int32_t crtc_x, crtc_y;
+    uint32_t crtc_w, crtc_h;
 };
 
 struct vita_kms {
@@ -715,13 +717,13 @@ static int kms_present(struct vita_hwc_context *ctx, const struct vita_handle *v
         props[n] = kms->p2_src_h;
         values[n++] = (uint64_t)plane_b->vh->height << 16;
         props[n] = kms->p2_crtc_x;
-        values[n++] = 0;
+        values[n++] = (uint64_t)plane_b->crtc_x;
         props[n] = kms->p2_crtc_y;
-        values[n++] = 0;
+        values[n++] = (uint64_t)plane_b->crtc_y;
         props[n] = kms->p2_crtc_w;
-        values[n++] = ctx->width;
+        values[n++] = plane_b->crtc_w ? plane_b->crtc_w : ctx->width;
         props[n] = kms->p2_crtc_h;
-        values[n++] = ctx->height;
+        values[n++] = plane_b->crtc_h ? plane_b->crtc_h : ctx->height;
         if (kms->p2_blend) {
             props[n] = kms->p2_blend;
             values[n++] = plane_b->blend_mode;
@@ -1305,6 +1307,19 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
                         pb.fb_id = fb2;
                         pb.acquire_fence = fence2;
                         pb.blend_mode = blend2;
+                        if (n_dev == 2 && devs[1]) {
+                            pb.crtc_x = devs[1]->display_frame.left;
+                            pb.crtc_y = devs[1]->display_frame.top;
+                            pb.crtc_w = (uint32_t)(devs[1]->display_frame.right -
+                                                   devs[1]->display_frame.left);
+                            pb.crtc_h = (uint32_t)(devs[1]->display_frame.bottom -
+                                                   devs[1]->display_frame.top);
+                        } else {
+                            pb.crtc_x = 0;
+                            pb.crtc_y = 0;
+                            pb.crtc_w = ctx->width;
+                            pb.crtc_h = ctx->height;
+                        }
                         pb_ptr = &pb;
                     }
                 }
@@ -1526,17 +1541,24 @@ static bool plane_b_layer_ok(struct vita_hwc_context *ctx, const struct vita_lay
          layer->blend != HWC2_BLEND_MODE_PREMULTIPLIED &&
          layer->blend != HWC2_BLEND_MODE_COVERAGE) ||
         layer->plane_alpha != 1.0f || layer->transform != 0 ||
-        layer->display_frame.left != 0 || layer->display_frame.top != 0 ||
-        layer->display_frame.right != (int32_t)ctx->width ||
-        layer->display_frame.bottom != (int32_t)ctx->height ||
+        layer->display_frame.left < 0 || layer->display_frame.top < 0 ||
+        layer->display_frame.right > (int32_t)ctx->width ||
+        layer->display_frame.bottom > (int32_t)ctx->height ||
         (layer->dataspace != HAL_DATASPACE_UNKNOWN &&
          layer->dataspace != HAL_DATASPACE_SRGB &&
          layer->dataspace != HAL_DATASPACE_SRGB_LINEAR))
         return false;
 
+    const int32_t dw = layer->display_frame.right - layer->display_frame.left;
+    const int32_t dh = layer->display_frame.bottom - layer->display_frame.top;
     const struct vita_handle *vh = vita_handle(layer->buffer);
     if (!vh || vh->format != HAL_PIXEL_FORMAT_RGBA_8888 ||
-        vh->width != (int)ctx->width || vh->height != (int)ctx->height ||
+        dw < 16 || dh < 8 ||
+        vh->width < 16 || vh->height < 8 ||
+        (vh->width & 15) != 0 || (vh->height & 7) != 0 ||
+        ((vh->stride * 4) & 255) != 0 ||
+        dw > vh->width * 4 || vh->width > dw * 4 ||
+        dh > vh->height * 4 || vh->height > dh * 4 ||
         layer->source_crop.left != 0.0f || layer->source_crop.top != 0.0f ||
         layer->source_crop.right != (float)vh->width ||
         layer->source_crop.bottom != (float)vh->height)

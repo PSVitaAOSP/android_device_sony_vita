@@ -55,6 +55,7 @@
 
 extern "C" {
 #include <jpeglib.h>
+#include "../media/include/vita-venezia.h"
 }
 
 #include "../gralloc/vita_handle.h"
@@ -595,6 +596,32 @@ long encodeJpeg(const Planes &p, int quality, uint8_t *out, size_t outSize, Scra
             u[r * p.w / 2 + c] = cLut[p.u[r * p.cs + c]];
             v[r * p.w / 2 + c] = cLut[p.v[r * p.cs + c]];
         }
+
+    /* Try Venezia hardware JPEG encoder (0x1c5) for 16-aligned frames */
+    if ((p.w & 15) == 0 && (p.h & 15) == 0 && outSize >= 256) {
+        int vfd = open("/dev/vita-venezia", O_RDWR | O_CLOEXEC);
+        if (vfd >= 0) {
+            int comp = 256 - (quality * 2);
+            if (comp < 16) comp = 16;
+            if (comp > 240) comp = 240;
+            struct vita_vnz_jpeg_encode enc = {};
+            enc.in_buf = (uintptr_t)full.data();
+            enc.in_size = (uint32_t)full.size();
+            enc.valid_w = (uint16_t)p.w;
+            enc.valid_h = (uint16_t)p.h;
+            enc.frame_w = (uint16_t)p.w;
+            enc.frame_h = (uint16_t)p.h;
+            enc.pixel_format = VITA_VNZ_JPEG_FMT_YUV420;
+            enc.compression = (uint8_t)comp;
+            enc.header_mode = 0;
+            enc.out_buf = (uintptr_t)out;
+            enc.out_size = (uint32_t)(outSize & ~255u);
+            int rc = ioctl(vfd, VITA_VNZ_IOC_JPEG_ENCODE, &enc);
+            close(vfd);
+            if (rc == 0 && enc.out_size > 2 && out[0] == 0xff && out[1] == 0xd8)
+                return (long)enc.out_size;
+        }
+    }
 
     struct jpeg_compress_struct c;
     JpegError err;
