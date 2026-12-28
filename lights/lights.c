@@ -23,6 +23,7 @@ struct vita_light {
     struct light_device_t dev;
     int fd;
     int max;
+    int last_level;
 };
 
 static int read_max(void)
@@ -46,13 +47,18 @@ static int vita_set_backlight(struct light_device_t *dev, const struct light_sta
     struct vita_light *l = (struct vita_light *)dev;
     unsigned int c = state->color;
     int brightness = (77 * ((c >> 16) & 0xff) + 150 * ((c >> 8) & 0xff) + 29 * (c & 0xff)) >> 8;
+    int level = (brightness * l->max + 127) / 255;
     char buf[16];
-    int len = snprintf(buf, sizeof(buf), "%d\n", (brightness * l->max + 127) / 255);
+    int len;
 
+    if (level == l->last_level)
+        return 0;
+    len = snprintf(buf, sizeof(buf), "%d\n", level);
     if (pwrite(l->fd, buf, len, 0) != len) {
         ALOGE("writing %s to " BACKLIGHT "brightness: %s", buf, strerror(errno));
         return -errno;
     }
+    l->last_level = level;
     return 0;
 }
 
@@ -96,6 +102,7 @@ static int vita_open(const struct hw_module_t *module, const char *name, struct 
     l->dev.set_light = vita_set_backlight;
     l->fd = fd;
     l->max = max;
+    l->last_level = -1;
     *device = &l->dev.common;
     return 0;
 }
