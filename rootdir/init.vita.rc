@@ -54,8 +54,10 @@ on post-fs
     write /proc/sys/vm/watermark_scale_factor 20
     write /proc/sys/vm/watermark_boost_factor 0
     # Block-layer tuning for slow SD/MSIF-backed vitaemmc & vitasdcard
+    # Use 512 KiB read-ahead during boot for sequential EROFS LZ4 reads;
+    # restored to 256 KiB on sys.boot_completed=1.
     write /sys/block/vitaemmc/queue/scheduler mq-deadline
-    write /sys/block/vitaemmc/queue/read_ahead_kb 256
+    write /sys/block/vitaemmc/queue/read_ahead_kb 512
     write /sys/block/vitaemmc/queue/nr_requests 16
     write /sys/block/vitaemmc/queue/rotational 0
     write /sys/block/vitaemmc/queue/add_random 0
@@ -105,7 +107,7 @@ on boot
     # Re-apply after init.rc's on boot resets dirty_background_ratio / read_ahead_kb
     write /proc/sys/vm/dirty_background_bytes 2097152
     write /proc/sys/vm/dirty_bytes 4194304
-    write /sys/block/vitaemmc/queue/read_ahead_kb 256
+    write /sys/block/vitaemmc/queue/read_ahead_kb 512
     write /sys/block/vitasdcard/queue/read_ahead_kb 64
     # Low-latency Wi-Fi / TCP stack tuning (fq_codel + BBR + TFO)
     # Disable IPv6 on mlan0 to avoid ULA DNS stalls and sequential AAAA->A lookups
@@ -120,6 +122,7 @@ on boot
 
 on property:sys.boot_completed=1
     write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 220928
+    write /sys/block/vitaemmc/queue/read_ahead_kb 256
     start irq_affinity
     start media
     start mediaextractor
@@ -154,7 +157,6 @@ service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
         -I/vendor/etc/wifi/wpa_supplicant_overlay.conf \
         -O/data/misc/wifi/sockets \
         -e/data/misc/wifi/entropy.bin -g@android:wpa_mlan0
-    interface android.hardware.wifi.supplicant@1.0::ISupplicant default
     socket wpa_mlan0 dgram 660 wifi wifi
     class main
     disabled

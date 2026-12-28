@@ -232,6 +232,7 @@ PRODUCT_ART_USE_READ_BARRIER := false
 PRODUCT_DEX_PREOPT_MODULE_CONFIGS += \
     SystemUI=--compiler-filter=speed \
     Trebuchet=--compiler-filter=speed \
+    SettingsProvider=--compiler-filter=speed \
     services=--compiler-filter=speed
 PRODUCT_SYSTEM_SERVER_COMPILER_FILTER := speed
 PRODUCT_DEX_PREOPT_BOOT_IMAGE_COMPILE_ALL := true
