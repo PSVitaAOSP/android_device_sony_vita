@@ -451,6 +451,16 @@ void VnzAudioDecoder::onQueueFilled(OMX_U32 /* portIndex */) {
             continue;
         }
 
+        if (inHeader->nOffset > inHeader->nAllocLen ||
+            inHeader->nFilledLen > inHeader->nAllocLen - inHeader->nOffset) {
+            ALOGE("input buffer bounds invalid (off=%u len=%u alloc=%u)",
+                  inHeader->nOffset, inHeader->nFilledLen, inHeader->nAllocLen);
+            inHeader->nFilledLen = 0;
+            inInfo->mOwnedByUs = false;
+            inQueue.erase(inQueue.begin());
+            notifyEmptyBufferDone(inHeader);
+            continue;
+        }
         const uint8_t *data = inHeader->pBuffer + inHeader->nOffset;
         size_t size = inHeader->nFilledLen, consume = 0;
         uint32_t info[4];

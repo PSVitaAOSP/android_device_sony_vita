@@ -461,6 +461,10 @@ class Node {
                 ALOGE("DQBUF: %s", strerror(errno));
                 return -errno;
             }
+            if (b.index >= maps.size()) {
+                ALOGE("DQBUF bad index %u (maps=%zu)", b.index, maps.size());
+                return -EIO;
+            }
             if (f->index >= 0)
                 queue(f->index);
             f->index = b.index;

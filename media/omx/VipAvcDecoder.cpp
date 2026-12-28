@@ -420,7 +420,9 @@ void VipAvcDecoder::feedInput() {
             int index = mOutFree.top();
             struct v4l2_buffer b;
 
-            if (header->nFilledLen > mOutMaps[index].len) {
+            if (header->nOffset > header->nAllocLen ||
+                header->nFilledLen > header->nAllocLen - header->nOffset ||
+                header->nFilledLen > mOutMaps[index].len) {
                 fail("an access unit past the OUTPUT buffer");
                 return;
             }

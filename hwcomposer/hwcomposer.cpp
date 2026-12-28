@@ -1222,12 +1222,14 @@ static int32_t hwc2_present_display(hwc2_device_t *dev, hwc2_display_t display,
         } else if (ctx->validated_hybrid && ctx->client_target) {
             buf2 = ctx->client_target;
             fence2 = ctx->client_fence;
+            ctx->client_target = nullptr;
             ctx->client_fence = -1;
             blend2 = VITA_DRM_BLEND_PREMULTI;
         }
     } else if (ctx->client_target) {
         buf = ctx->client_target;
         fence = ctx->client_fence;
+        ctx->client_target = nullptr;
         ctx->client_fence = -1;
     }
 

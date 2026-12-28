@@ -273,6 +273,12 @@ const uint8_t *VnzAvcEncoder::extractMetaFrame(
                         return NULL;
                     }
                 }
+                if (static_cast<int>(buf->width) < mWidth ||
+                    static_cast<int>(buf->height) < mHeight) {
+                    ALOGE("input GraphicBuffer too small (%dx%d < %dx%d)",
+                          buf->width, buf->height, mWidth, mHeight);
+                    return NULL;
+                }
                 void *bits = NULL;
                 auto &mapper = GraphicBufferMapper::get();
                 status_t err = mapper.lock(
@@ -558,6 +564,14 @@ void VnzAvcEncoder::onQueueFilled(OMX_U32 /* portIndex */) {
             continue;
         }
 
+        if (inHeader->nOffset > inHeader->nAllocLen ||
+            inHeader->nFilledLen > inHeader->nAllocLen - inHeader->nOffset) {
+            ALOGE("input buffer bounds invalid (off=%u len=%u alloc=%u)",
+                  inHeader->nOffset, inHeader->nFilledLen, inHeader->nAllocLen);
+            mSignalledError = true;
+            notify(OMX_EventError, OMX_ErrorBadParameter, 0, NULL);
+            return;
+        }
         const size_t yuvSize = static_cast<size_t>(mWidth) * mHeight * 3 / 2;
         const uint8_t *src = inHeader->pBuffer + inHeader->nOffset;
         size_t srcSize = inHeader->nFilledLen;
