@@ -104,6 +104,9 @@ LOCAL_PREBUILT_MODULE_FILE := /dev/null
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_OVERRIDES_MODULES := \
     perfprofd \
+    drmserver \
+    mediadrmserver \
+    android.hardware.drm@1.0-service \
     android.hardware.cas@1.0-service \
     android.hardware.gatekeeper@1.0-service \
     racoon \

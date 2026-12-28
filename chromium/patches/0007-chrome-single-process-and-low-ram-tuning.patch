@@ -17,10 +17,10 @@ index 73fe0a6a1e..111ff3c255 100644
  
      /**
 diff --git a/chrome/browser/android/chrome_startup_flags.cc b/chrome/browser/android/chrome_startup_flags.cc
-index 85b79db6a5..bd7f746b69 100644
+index 85b79db6a5..0eac96bbad 100644
 --- a/chrome/browser/android/chrome_startup_flags.cc
 +++ b/chrome/browser/android/chrome_startup_flags.cc
-@@ -22,4 +22,56 @@ void SetChromeSpecificCommandLineFlags() {
+@@ -22,4 +22,58 @@ void SetChromeSpecificCommandLineFlags() {
    base::CommandLine* command_line = base::CommandLine::ForCurrentProcess();
    if (!command_line->HasSwitch(switches::kEnableDomDistiller))
      command_line->AppendSwitch(switches::kEnableDomDistiller);
@@ -50,13 +50,15 @@ index 85b79db6a5..bd7f746b69 100644
 +  append_flag("no-default-browser-check");
 +  append_val("num-raster-threads", "1");
 +  append_val("gpu-rasterization-msaa-sample-count", "0");
-+  append_val("gpu-program-cache-size-kb", "1024");
++  append_flag("disable-quic");
++  append_val("gpu-program-cache-size-kb", "4096");
 +  append_val("force-gpu-mem-available-mb", "24");
 +  append_val("disk-cache-size", "33554432");
 +  append_val("media-cache-size", "8388608");
 +  append_val("js-flags",
 +             "--max-old-space-size=96 --max-semi-space-size=4 "
-+             "--concurrent-sparkplug --concurrent-recompilation");
++             "--concurrent-sparkplug --concurrent-recompilation "
++             "--maglev --invocation-count-for-turbofan=6000");
 +
 +  const std::string disabled =
 +      "BackForwardCache,SpareRendererForSitePerProcess,Prerender2,"
