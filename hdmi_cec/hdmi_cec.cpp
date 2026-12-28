@@ -252,7 +252,8 @@ static void *cec_event_loop(void *arg) {
         if (pfds[0].revents & POLLIN) {
             struct cec_msg kmsg;
             memset(&kmsg, 0, sizeof(kmsg));
-            if (ioctl(v->fd, CEC_RECEIVE, &kmsg) == 0 && kmsg.len >= 1) {
+            if (ioctl(v->fd, CEC_RECEIVE, &kmsg) == 0 && kmsg.len >= 1 &&
+                (kmsg.rx_status & CEC_RX_STATUS_OK)) {
                 event_callback_t cb = nullptr;
                 void *cb_arg = nullptr;
                 bool deliver = false;
@@ -393,7 +394,7 @@ static int cec_open(const hw_module_t *module, const char *name, hw_device_t **d
         return -EINVAL;
     }
 
-    int fd = open(kCecDevPath, O_RDWR | O_CLOEXEC | O_NONBLOCK);
+    int fd = open(kCecDevPath, O_RDWR | O_CLOEXEC);
     if (fd < 0) {
         ALOGI("no %s (%s); HDMI-CEC unavailable on this model", kCecDevPath, strerror(errno));
         return -ENODEV;
