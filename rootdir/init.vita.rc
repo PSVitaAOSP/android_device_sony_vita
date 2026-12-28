@@ -47,21 +47,21 @@ on post-fs
     write /proc/sys/vm/swappiness 70
     write /proc/sys/vm/vfs_cache_pressure 50
     write /proc/sys/vm/page-cluster 0
-    write /proc/sys/vm/dirty_background_bytes 4194304
-    write /proc/sys/vm/dirty_bytes 8388608
-    write /proc/sys/vm/dirty_writeback_centisecs 500
-    write /proc/sys/vm/dirty_expire_centisecs 1000
+    write /proc/sys/vm/dirty_background_bytes 2097152
+    write /proc/sys/vm/dirty_bytes 4194304
+    write /proc/sys/vm/dirty_writeback_centisecs 200
+    write /proc/sys/vm/dirty_expire_centisecs 400
     write /proc/sys/vm/watermark_scale_factor 20
     write /proc/sys/vm/watermark_boost_factor 0
     # Block-layer tuning for slow SD/MSIF-backed vitaemmc & vitasdcard
     write /sys/block/vitaemmc/queue/scheduler mq-deadline
     write /sys/block/vitaemmc/queue/read_ahead_kb 256
-    write /sys/block/vitaemmc/queue/nr_requests 32
+    write /sys/block/vitaemmc/queue/nr_requests 16
     write /sys/block/vitaemmc/queue/rotational 0
     write /sys/block/vitaemmc/queue/add_random 0
     write /sys/block/vitaemmc/queue/rq_affinity 2
     write /sys/block/vitaemmc/queue/iosched/read_expire 50
-    write /sys/block/vitaemmc/queue/iosched/write_expire 1500
+    write /sys/block/vitaemmc/queue/iosched/write_expire 1000
     write /sys/block/vitaemmc/queue/iosched/writes_starved 2
     write /sys/block/vitaemmc/queue/iosched/fifo_batch 8
     write /sys/block/vitaemmc/queue/iosched/front_merges 0
@@ -75,9 +75,11 @@ on post-fs
 on post-fs-data
     mkdir /data/vendor 0771 system system
     mkdir /data/mesa 0777 graphics graphics
-    # Pace F2FS background GC to avoid foreground I/O & checkpoint stalls
+    # Pace F2FS background GC and incremental checkpoints to avoid foreground I/O stalls
     write /sys/fs/f2fs/vitaemmc4/gc_min_sleep_time 30000
     write /sys/fs/f2fs/vitaemmc4/max_victim_search 64
+    write /sys/fs/f2fs/vitaemmc4/cp_interval 20
+    write /sys/fs/f2fs/vitaemmc4/min_fsync_blocks 8
     # before zygote and system_server read /system (native check avoids sh+ls fork when empty)
     exec - root root -- /system/bin/init.prewarm --overlayfs
 
@@ -99,8 +101,8 @@ on boot
     # hwcomposer takes the head: keep it unblanked.
     write /sys/class/graphics/fb0/blank 0
     # Re-apply after init.rc's on boot resets dirty_background_ratio / read_ahead_kb
-    write /proc/sys/vm/dirty_background_bytes 4194304
-    write /proc/sys/vm/dirty_bytes 8388608
+    write /proc/sys/vm/dirty_background_bytes 2097152
+    write /proc/sys/vm/dirty_bytes 4194304
     write /sys/block/vitaemmc/queue/read_ahead_kb 256
     write /sys/block/vitasdcard/queue/read_ahead_kb 64
     # Low-latency Wi-Fi / TCP stack tuning (fq_codel + BBR + TFO)
