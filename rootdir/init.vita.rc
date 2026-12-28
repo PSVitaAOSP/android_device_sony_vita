@@ -80,7 +80,7 @@ on post-fs-data
     write /sys/fs/f2fs/vitaemmc4/gc_min_sleep_time 10000
     write /sys/fs/f2fs/vitaemmc4/gc_urgent_sleep_time 50
     write /sys/fs/f2fs/vitaemmc4/max_victim_search 64
-    write /sys/fs/f2fs/vitaemmc4/cp_interval 20
+    write /sys/fs/f2fs/vitaemmc4/cp_interval 60
     write /sys/fs/f2fs/vitaemmc4/min_fsync_blocks 8
     # before zygote and system_server read /system (native check avoids sh+ls fork when empty)
     exec - root root -- /system/bin/init.prewarm --overlayfs

@@ -15,7 +15,7 @@
 
 #define CHUNK_BYTES     (256u * 1024u)
 #define CHECK_INTERVAL  (8u * 1024u * 1024u)
-#define MAX_TOTAL_BYTES (48u * 1024u * 1024u)
+#define MAX_TOTAL_BYTES (80u * 1024u * 1024u)
 #define MIN_START_KB    (180u * 1024u)
 #define MIN_KEEP_KB     (110u * 1024u)
 
@@ -160,6 +160,10 @@ int main(int argc, char **argv)
         "/system/lib/libhwui.so",
         "/system/lib/libgui.so",
         "/system/lib/libbinder.so",
+        "/system/framework/arm/boot.art",
+        "/system/framework/arm/boot-framework.art",
+        "/system/framework/arm/boot.oat",
+        "/system/framework/arm/boot-framework.oat",
         "/system/framework/oat/arm/services.odex",
     };
     for (size_t i = 0; i < sizeof(libs) / sizeof(libs[0]) && !g_stop; i++)
@@ -173,6 +177,11 @@ int main(int argc, char **argv)
         struct dirent *de;
         while (!g_stop && (de = readdir(d)) != NULL) {
             if (strncmp(de->d_name, "boot", 4) != 0 || !has_suffix(de->d_name, suffixes[s]))
+                continue;
+            if (strcmp(de->d_name, "boot.art") == 0 ||
+                strcmp(de->d_name, "boot-framework.art") == 0 ||
+                strcmp(de->d_name, "boot.oat") == 0 ||
+                strcmp(de->d_name, "boot-framework.oat") == 0)
                 continue;
             char path[256];
             snprintf(path, sizeof(path), "/system/framework/arm/%s", de->d_name);
