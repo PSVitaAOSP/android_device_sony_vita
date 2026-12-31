@@ -28,7 +28,7 @@
 #define EXFAT_BAD		0xfffffff7u
 
 #define FSCK_STACK_DEPTH	4096u
-#define FSCK_MAX_FAT_RAM	(8u * 1024u * 1024u)
+#define FSCK_MAX_FAT_RAM	(24u * 1024u * 1024u)
 #define FSCK_MAX_BM_RAM		(4u * 1024u * 1024u)
 #define FSCK_CHUNK_SECTORS	64u
 
@@ -70,6 +70,7 @@ struct fsck_ctx {
 	uint8_t *seen;
 	uint8_t *disk_bm;
 	uint32_t bm_bytes;
+	uint32_t seen_count;
 	uint32_t dirs;
 	uint32_t files;
 	uint32_t max_depth;
@@ -120,6 +121,16 @@ static inline int cluster_valid(const struct fsck_vol *vol, uint32_t c)
 static inline uint32_t cluster_sector(const struct fsck_vol *vol, uint32_t c)
 {
 	return vol->heap + ((c - 2u) << vol->clus_shift);
+}
+
+static void fsck_progress(const struct exfat_fsck_ops *ops,
+			  const char *phase, uint32_t done, uint32_t total)
+{
+	if (!ops || !ops->progress)
+		return;
+	if (total && done > total)
+		done = total;
+	ops->progress(phase, done, total);
 }
 
 static void fsck_log(const struct exfat_fsck_ops *ops, const char *fmt, ...)
@@ -245,6 +256,7 @@ static void mark_chain(struct fsck_ctx *f, uint32_t first, uint64_t length,
 			return;
 		}
 		bm_set(f->seen, c);
+		f->seen_count++;
 		steps++;
 		if (steps > f->vol.clusters) {
 			f->bad_chains++;
@@ -270,6 +282,7 @@ static void mark_chain(struct fsck_ctx *f, uint32_t first, uint64_t length,
 static int read_bitmap(struct fsck_ctx *f, const struct fsck_bm *info, uint8_t *dst)
 {
 	uint32_t clus_sec = 1u << f->vol.clus_shift;
+	uint32_t total = f->bm_bytes;
 	uint32_t rem = f->bm_bytes;
 	uint32_t off = 0;
 	uint32_t c = info->first_cluster;
@@ -277,6 +290,7 @@ static int read_bitmap(struct fsck_ctx *f, const struct fsck_bm *info, uint8_t *
 
 	if (info->length < f->bm_bytes)
 		return -1;
+	fsck_progress(f->ops, "Checking bitmap", 0, total);
 	while (rem > 0 && cluster_valid(&f->vol, c)) {
 		uint32_t base_sec = cluster_sector(&f->vol, c);
 
@@ -295,6 +309,7 @@ static int read_bitmap(struct fsck_ctx *f, const struct fsck_bm *info, uint8_t *
 			off += take;
 			rem -= take;
 			s += batch;
+			fsck_progress(f->ops, "Checking bitmap", off, total);
 		}
 		if (rem == 0)
 			break;
@@ -328,6 +343,7 @@ static int clear_orphan_bitmap_sectors(struct fsck_ctx *f, uint32_t orphans)
 	uint32_t c = info->first_cluster;
 	uint32_t index = 0;
 	uint32_t written = 0;
+	uint32_t to_write = 0;
 	int dirty_set = 0;
 	int ret = 0;
 
@@ -348,6 +364,13 @@ static int clear_orphan_bitmap_sectors(struct fsck_ctx *f, uint32_t orphans)
 		f->seen[i] = (uint8_t)((f->seen[i] & ~keep_mask) |
 				       (f->disk_bm[i] & keep_mask));
 	}
+	for (uint32_t i = 0; i < f->bm_bytes; i += SECTOR) {
+		uint32_t take = (f->bm_bytes - i) < SECTOR ? (f->bm_bytes - i) : SECTOR;
+
+		if (memcmp(f->disk_bm + i, f->seen + i, take) != 0)
+			to_write++;
+	}
+	fsck_progress(f->ops, "Repairing bitmap", 0, to_write);
 
 	while (rem > 0 && cluster_valid(&f->vol, c)) {
 		uint32_t base_sec = cluster_sector(&f->vol, c);
@@ -377,6 +400,7 @@ static int clear_orphan_bitmap_sectors(struct fsck_ctx *f, uint32_t orphans)
 					goto done;
 				}
 				written++;
+				fsck_progress(f->ops, "Repairing bitmap", written, to_write);
 			}
 			off += take;
 			rem -= take;
@@ -400,6 +424,19 @@ done:
 	return ret;
 }
 
+int exfat_fsck_is_dirty(uint32_t vol_start, const struct exfat_fsck_ops *ops)
+{
+	uint8_t boot[SECTOR];
+
+	if (!ops || !ops->read_sectors)
+		return -1;
+	if (ops->read_sectors(vol_start, boot, 1) < 0)
+		return -1;
+	if (memcmp(boot + 3, "EXFAT   ", 8) != 0)
+		return -1;
+	return (get_le16(boot + VOLUME_FLAGS) & FLAG_DIRTY) ? 1 : 0;
+}
+
 int exfat_fsck_check(uint32_t vol_start, void *scratch, uint32_t scratch_size,
 		     int repair, const struct exfat_fsck_ops *ops)
 {
@@ -412,8 +449,9 @@ int exfat_fsck_check(uint32_t vol_start, void *scratch, uint32_t scratch_size,
 	uint8_t sec_shift, spc_shift;
 	uint32_t fat_bytes, fat_off, fat_len;
 	uint32_t sp = 0;
-	int cksum_ok, act_ok;
+	int cksum_ok, act_ok = 0, disk_bm_loaded = 0;
 	uint32_t orphans = 0, missing = 0, disk_free = 0, seen_free = 0;
+	uint32_t disk_used = 0;
 	uint32_t kb_per_clus;
 
 	if (!ops || !ops->read_sectors || !scratch || !scratch_size)
@@ -481,6 +519,7 @@ int exfat_fsck_check(uint32_t vol_start, void *scratch, uint32_t scratch_size,
 		if (f.fat_ram) {
 			uint32_t left = f.vol.fat_sectors, done = 0;
 
+			fsck_progress(ops, "Loading FAT", 0, f.vol.fat_sectors);
 			while (left > 0) {
 				uint32_t batch = left < f.io_buf_sectors ? left : f.io_buf_sectors;
 
@@ -492,6 +531,7 @@ int exfat_fsck_check(uint32_t vol_start, void *scratch, uint32_t scratch_size,
 				}
 				done += batch;
 				left -= batch;
+				fsck_progress(ops, "Loading FAT", done, f.vol.fat_sectors);
 			}
 			if (f.fat_ram)
 				f.fat_ram_entries = f.vol.clusters + 2u;
@@ -640,14 +680,30 @@ int exfat_fsck_check(uint32_t vol_start, void *scratch, uint32_t scratch_size,
 				break;
 			cluster = fsck_chain_next(&f, cluster, dcur.length, dcur.no_fat_chain, index++);
 		}
+		if (is_root && !disk_bm_loaded && f.bm[f.vol.active].found) {
+			if (read_bitmap(&f, &f.bm[f.vol.active], f.disk_bm) == 0) {
+				disk_bm_loaded = 1;
+				for (uint32_t c = 2u; c < f.vol.clusters + 2u; c++)
+					if (bm_get(f.disk_bm, c))
+						disk_used++;
+			}
+			fsck_progress(ops, "Scanning files", f.seen_count, disk_used);
+		} else if (disk_bm_loaded) {
+			fsck_progress(ops, "Scanning files", f.seen_count, disk_used);
+		}
 	}
 
-	act_ok = f.bm[f.vol.active].found &&
-		 read_bitmap(&f, &f.bm[f.vol.active], f.disk_bm) == 0;
+	if (disk_bm_loaded)
+		act_ok = 1;
+	else
+		act_ok = f.bm[f.vol.active].found &&
+			 read_bitmap(&f, &f.bm[f.vol.active], f.disk_bm) == 0;
 	if (!act_ok) {
 		fsck_log(ops, "fsck: active bitmap[%u] missing or unreadable\n", f.vol.active);
 		return -1;
 	}
+	fsck_progress(ops, "Scanning files", disk_used ? disk_used : 1u,
+		      disk_used ? disk_used : 1u);
 	for (uint32_t c = 2u; c < f.vol.clusters + 2u; c++) {
 		int s = bm_get(f.seen, c);
 		int d = bm_get(f.disk_bm, c);
@@ -683,6 +739,20 @@ int exfat_fsck_check(uint32_t vol_start, void *scratch, uint32_t scratch_size,
 		fsck_log(ops, "fsck: repair skipped (cksum=%d ovf=%u bad_chain=%u bad_ent=%u unk=%u cross=%u missing=%u)\n",
 			 cksum_ok, f.stack_overflow, f.bad_chains, f.bad_entries,
 			 f.unknown_types, f.crosslinks, missing);
+	} else if (repair && (vol_flags & FLAG_DIRTY)) {
+		if (!ops->write_sectors) {
+			fsck_log(ops, "fsck: dirty clear skipped (no write callback)\n");
+			return -1;
+		}
+		if (cksum_ok == 1 && !f.stack_overflow && !f.bad_chains &&
+		    !f.bad_entries && !f.unknown_types && !f.crosslinks &&
+		    missing == 0) {
+			if (set_volume_dirty(&f, 0) < 0) {
+				fsck_log(ops, "fsck: failed to clear dirty flag\n");
+				return -1;
+			}
+			fsck_log(ops, "fsck: volume clean, cleared dirty flag\n");
+		}
 	}
 	return 0;
 }

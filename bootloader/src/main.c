@@ -71,7 +71,7 @@
 #define EXFAT_BITMAP_SIZE (1u << 20)
 /* Scratch RAM for cold-boot exFAT orphan bitmap audit/repair (below RAM_END 0x60000000) */
 #define FSCK_SCRATCH	((uint8_t *)0x50000000)
-#define FSCK_SCRATCH_SIZE (20u << 20)
+#define FSCK_SCRATCH_SIZE (40u << 20)
 #define CARD_DIR	"data/android/"
 /*
  * The lowest the decompressed kernel begins: its page tables at the kernel's
@@ -1285,10 +1285,109 @@ static void fsck_log_msg(const char *msg)
 	LOG("%s", msg);
 }
 
+struct fsck_bar_state {
+	int active;
+	int y;
+	int last_fill;
+	const char *last_phase;
+	uint32_t last_us;
+};
+
+static struct fsck_bar_state fsck_bar;
+
+static void fb_fill_rect(int x, int y, int w, int h, uint32_t color)
+{
+	const struct display_config *cfg = display_get_current_config();
+	uint32_t *fb;
+
+	if (!display_up || !cfg || !cfg->addr || w <= 0 || h <= 0)
+		return;
+	if (x < 0) {
+		w += x;
+		x = 0;
+	}
+	if (y < 0) {
+		h += y;
+		y = 0;
+	}
+	if (x >= (int)cfg->width || y >= (int)cfg->height)
+		return;
+	if (x + w > (int)cfg->width)
+		w = (int)cfg->width - x;
+	if (y + h > (int)cfg->height)
+		h = (int)cfg->height - y;
+	fb = (uint32_t *)cfg->addr;
+	for (int row = 0; row < h; row++) {
+		uint32_t *p = fb + (y + row) * cfg->pitch + x;
+
+		for (int col = 0; col < w; col++)
+			p[col] = color;
+	}
+}
+
+static void fsck_progress_cb(const char *phase, uint32_t done, uint32_t total)
+{
+	const uint32_t systime = 0xE20B6000;
+	const uint32_t color_bg = 0xFF000000u;
+	const uint32_t color_border = 0xFFAAAAAAu;
+	const uint32_t color_track = 0xFF222222u;
+	const uint32_t color_fill = 0xFF66CC33u;	/* RGBA8(0x33, 0xCC, 0x66, 0xFF) */
+	const struct display_config *cfg;
+	int bar_x = 10, bar_w, bar_h = 20, inner_w, fill = 0, pct = 0;
+	uint32_t now;
+	char label[64];
+
+	if (!display_up)
+		return;
+	cfg = display_get_current_config();
+	if (!cfg || !cfg->width)
+		return;
+	bar_w = (int)cfg->width - 20;
+	if (bar_w < 64)
+		return;
+	inner_w = bar_w - 4;
+	if (total > 0) {
+		if (done > total)
+			done = total;
+		fill = (int)(((uint64_t)done * (uint64_t)inner_w) / (uint64_t)total);
+		pct = (int)(((uint64_t)done * 100u) / (uint64_t)total);
+	}
+	now = read32(systime);
+	if (fsck_bar.active && phase == fsck_bar.last_phase &&
+	    fill == fsck_bar.last_fill && done != total &&
+	    (now - fsck_bar.last_us) < 100000u)
+		return;
+	if (!fsck_bar.active) {
+		fsck_bar.active = 1;
+		fsck_bar.y = console_y + 20;
+		if (fsck_bar.y + 42 > (int)cfg->height)
+			fsck_bar.y = (int)cfg->height - 44;
+		else
+			console_y = fsck_bar.y + 40;
+		fsck_bar.last_fill = -1;
+	}
+	fsck_bar.last_phase = phase;
+	fsck_bar.last_fill = fill;
+	fsck_bar.last_us = now;
+
+	if (total > 0)
+		snprintf(label, sizeof(label), "%s: %d%%", phase, pct);
+	else
+		snprintf(label, sizeof(label), "%s...", phase);
+
+	fb_fill_rect(bar_x, fsck_bar.y, bar_w, 18, color_bg);
+	font_draw_string(bar_x, fsck_bar.y, WHITE, label);
+	fb_fill_rect(bar_x, fsck_bar.y + 22, bar_w, bar_h, color_border);
+	fb_fill_rect(bar_x + 2, fsck_bar.y + 24, inner_w, bar_h - 4, color_track);
+	if (fill > 0)
+		fb_fill_rect(bar_x + 2, fsck_bar.y + 24, fill, bar_h - 4, color_fill);
+}
+
 static const struct exfat_fsck_ops fsck_ops = {
 	.read_sectors = card_read,
 	.write_sectors = fsck_write_sectors,
 	.log = fsck_log_msg,
+	.progress = fsck_progress_cb,
 };
 
 /*
@@ -2040,8 +2139,25 @@ int main(struct sysroot_buffer *sysroot, uint32_t magic, uint32_t reason, uint32
 		goto fatal_error;
 	}
 
-	if (!restarted)
-		exfat_fsck_check(handoff->ux0, FSCK_SCRATCH, FSCK_SCRATCH_SIZE, 1, &fsck_ops);
+	if (!restarted) {
+		struct ctrl_data ctrl;
+		int force_fsck, dirty;
+
+		ctrl_read(&ctrl);
+		force_fsck = !!CTRL_BUTTON_HELD(ctrl.buttons, CTRL_SELECT);
+		dirty = exfat_fsck_is_dirty(handoff->ux0, &fsck_ops);
+		if (force_fsck || dirty == 1) {
+			LOG("fsck: %s, checking ux0...\n",
+			    force_fsck ? "forced by SELECT button" : "VolumeDirty flag set");
+			memset(&fsck_bar, 0, sizeof(fsck_bar));
+			exfat_fsck_check(handoff->ux0, FSCK_SCRATCH, FSCK_SCRATCH_SIZE, 1,
+					 &fsck_ops);
+		} else if (dirty == 0) {
+			LOG("fsck: ux0 clean (skipped; hold SELECT to force)\n");
+		} else {
+			LOG("fsck: failed to inspect ux0 boot sector (skipped)\n");
+		}
+	}
 
 	if (check_emmc_size() || boot_mode(sysroot, &mode))
 		goto fatal_error;
