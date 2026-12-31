@@ -101,6 +101,9 @@ def main():
             '-zlz4hc,9',
             '-C32768',
             f'--compress-hints={args.hints}',
+            # Avoid mkfs.erofs 1.7.1 --tar=f leaving st_mtim.tv_nsec uninitialized
+            # on extended inodes (negative tv_nsec breaks Java StructTimespec).
+            '--ignore-mtime',
             '--tar=f',
             args.dst,
             tar_path,
