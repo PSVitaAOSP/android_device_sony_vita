@@ -11,6 +11,20 @@ index 6198984f9e..582cfb00a1 100644
  }
  
  bool ShoppingServiceFactory::ServiceIsNULLWhileTesting() const {
+diff --git a/chrome/browser/feed/android/feed_service_bridge.cc b/chrome/browser/feed/android/feed_service_bridge.cc
+index f4a2dbffe2..222d69dbd6 100644
+--- a/chrome/browser/feed/android/feed_service_bridge.cc
++++ b/chrome/browser/feed/android/feed_service_bridge.cc
+@@ -185,7 +185,8 @@ uint64_t FeedServiceBridge::GetReliabilityLoggingId() {
+ 
+ // static
+ bool FeedServiceBridge::IsSignedIn() {
+-  return GetFeedService()->IsSignedIn();
++  FeedService* service = GetFeedService();
++  return service && service->IsSignedIn();
+ }
+ 
+ JavaUnreadContentObserver::JavaUnreadContentObserver(
 diff --git a/chrome/browser/feed/feed_service_factory.cc b/chrome/browser/feed/feed_service_factory.cc
 index 7a9df79ee5..8a6e1450af 100644
 --- a/chrome/browser/feed/feed_service_factory.cc
